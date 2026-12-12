@@ -1,0 +1,67 @@
+{
+  "id": "e67935d1679d",
+  "created_utc": "2026-12-12T17:45:43+00:00",
+  "spec": {
+    "name": "Aggressive high-leverage",
+    "symbol": "BTCUSD",
+    "direction": "both",
+    "fast": 12,
+    "slow": 48,
+    "exit_rule": "reversal",
+    "take_profit": 0.03,
+    "stop_loss": 0.02,
+    "size_pct": 0.1,
+    "leverage": 3.0,
+    "timeframe": "1h",
+    "max_trades_day": 6,
+    "max_daily_loss": 0.03,
+    "account": 10000.0,
+    "options": {
+      "structure": "none",
+      "kind": "call",
+      "side": "sell",
+      "strike_offset": 0.05,
+      "expiry_days": 7,
+      "hedge_offset": 0.0,
+      "max_loss_cap": 0.0,
+      "contracts": 10
+    }
+  },
+  "spec_hash": "e67935d1679d",
+  "window": {
+    "start": "2026-09-13 18:00:00+00:00",
+    "end": "2026-12-12 16:00:00+00:00",
+    "days": 89.9,
+    "candles": 2159,
+    "timeframe": "1h",
+    "prices_badge": "REAL"
+  },
+  "designed_for_regime": {
+    "trend_strength": 0.10062410582844347,
+    "trend": "sideways",
+    "vol_ann": 0.7850713079917725,
+    "vol_percentile": 0.9502724795640327,
+    "vol": "high-vol",
+    "label": "sideways, high-vol",
+    "window_bars": 72
+  },
+  "baseline": {
+    "trades": 54,
+    "trades_per_day": 0.6005560704355885,
+    "win_rate": 0.24074074074074073,
+    "avg_win": 133.662039882795,
+    "avg_loss": -39.133960989219105,
+    "fee_share": 0.13101907194500395,
+    "expectancy": 2.46507625774725,
+    "pnl_std": 122.40283208454353
+  },
+  "baseline_badge": "PAPER",
+  "max_drawdown": 0.1025441833669626,
+  "funding_badge": "REAL",
+  "guardrails": {
+    "max_daily_loss": 0.03,
+    "max_trades_day": 6,
+    "size_cap_notional": 3000.0
+  },
+  "confidence": "normal"
+}

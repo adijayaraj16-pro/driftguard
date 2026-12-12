@@ -1,0 +1,576 @@
+"""
+The 8-step DriftGuard flow (Streamlit UI only; all logic lives in dg/).
+Build -> Dial feedback -> Passport -> Crash stress test -> Live paper run -> Drift watch -> Explain why -> Advice
+"""
+import time
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from dg import advice, attribution, config as C, data, drift, feedback, llm, paper, passport, simdata, spec, stress
+from dg.labels import BANNER, GLOSSARY, STRESS_NOTE, badge_html
+
+STEPS = ["1 Build", "2 Dial feedback", "3 Passport", "4 Crash test", "5 Live paper run", "6 Drift watch",
+         "7 Explain why", "8 Advice"]
+TF_DAYS = {"5m": 7, "15m": 21, "1h": 90, "4h": 365}
+COL = {"HEALTHY": "#22c55e", "WATCH": "#f59e0b", "ALERT": "#ef4444", "NOT ENOUGH DATA": "#64748b"}
+SS = st.session_state
+
+
+def B(kind, text=None):
+    return badge_html(kind, text)
+
+
+def md(html):
+    st.markdown(html, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- cached data access
+@st.cache_data(ttl=3600, show_spinner=False)
+def _product():
+    return data.product_spec()
+
+
+@st.cache_data(ttl=600, show_spinner="Loading Delta candles…")
+def _candles(tf, days, offline_flag):
+    try:
+        s = data.candles(tf, days, max_age_s=600)
+        return s.df, s.badge, s.source, s.fetched_utc, s.notes
+    except Exception as e:  # noqa: BLE001
+        return data.simulated_candles(n=24 * 60), "SIMULATED", f"generated (seeded): {type(e).__name__}", "n/a", ["offline data"]
+
+
+@st.cache_data(ttl=3600, show_spinner="Loading Trade Data history…")
+def _history(offline_flag):
+    s = data.history_for_stress()
+    return (None, "") if s is None else (s.df, s.source)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _funding(offline_flag):
+    s = data.funding_history(90)
+    return None if s is None else s.df
+
+
+def _off():
+    from dg.delta_client import offline
+    return offline()
+
+
+def chip(notes):
+    if notes:
+        md(B("ESTIMATE", "offline data") + f" <span style='color:#8a96b0;font-size:.8rem'>{'; '.join(notes)}</span>")
+
+
+def why(text):
+    with st.expander("Why this matters"):
+        st.markdown(text)
+
+
+# ---------------------------------------------------------------- stepper
+def stepper(ready):
+    cur = SS.setdefault("flow_step", 1)
+    cols = st.columns(len(STEPS))
+    for i, (c, name) in enumerate(zip(cols, STEPS), start=1):
+        ok, reason = ready(i)
+        label = ("● " if i == cur else "") + name
+        if c.button(label, key=f"flow_nav_{i}", disabled=not ok, help=None if ok else reason, width="stretch",
+                    type="primary" if i == cur else "secondary"):
+            SS["flow_step"] = i
+            st.rerun()
+    return SS["flow_step"]
+
+
+def nav(i, ready, label="Next ▶"):
+    ok, reason = ready(i + 1) if i < 8 else (False, "")
+    if i < 8:
+        if st.button(label, key=f"flow_next_{i}", disabled=not ok, help=None if ok else reason, type="primary"):
+            SS["flow_step"] = i + 1
+            st.rerun()
+
+
+# ---------------------------------------------------------------- step 1
+def step_build(prod, demo):
+    st.subheader("1 · Build your strategy")
+    st.caption("Set every dial yourself, or start from a preset. DriftGuard only reads these settings; it never trades them.")
+    c1, c2 = st.columns([2, 1])
+    names = list(spec.PRESETS)
+    pick = c1.selectbox("Preset", names, key="flow_preset", index=0)
+    if c2.button("Load preset", key="flow_load", width="stretch", help="Replaces all dials with the preset") or "flow_spec" not in SS:
+        SS["flow_spec"] = spec.preset(pick).to_dict()
+        for k in [k for k in SS if str(k).startswith("dial_")]:
+            del SS[k]
+    s = spec.StrategySpec.from_dict(SS["flow_spec"])
+    st.markdown("**Futures dials** (BTCUSD perpetual)")
+    a, b, c, d = st.columns(4)
+    s.direction = a.selectbox("Direction", spec.DIRECTIONS, index=spec.DIRECTIONS.index(s.direction), key="dial_dir")
+    s.fast = int(b.number_input("Fast EMA (candles)", 2, 400, s.fast, key="dial_fast"))
+    s.slow = int(c.number_input("Slow EMA (candles)", 3, 800, s.slow, key="dial_slow"))
+    s.timeframe = d.selectbox("Timeframe", spec.TIMEFRAMES, index=spec.TIMEFRAMES.index(s.timeframe), key="dial_tf")
+    a, b, c, d = st.columns(4)
+    s.exit_rule = a.selectbox("Exit rule", spec.EXITS, index=spec.EXITS.index(s.exit_rule), key="dial_exit",
+                              format_func={"reversal": "signal reversal", "take_profit": "take-profit %"}.get)
+    s.take_profit = b.number_input("Take-profit %", 0.1, 99.0, s.take_profit * 100, 0.5, key="dial_tp",
+                                   disabled=s.exit_rule != "take_profit") / 100
+    s.stop_loss = c.number_input("Stop-loss % (0 = none)", 0.0, 99.0, s.stop_loss * 100, 0.5, key="dial_sl") / 100
+    s.leverage = d.number_input(f"Leverage (1-{prod['max_leverage']}x)", 1.0, 1000.0, float(s.leverage), 1.0, key="dial_lev")
+    a, b, c, d = st.columns(4)
+    s.account = a.number_input("Account (USD)", 1.0, 1e8, float(s.account), 100.0, key="dial_acct")
+    s.size_pct = b.number_input("Margin per trade (% of account)", 0.1, 100.0, s.size_pct * 100, 1.0, key="dial_size") / 100
+    s.max_trades_day = int(c.number_input("Max trades / day", 1, 500, s.max_trades_day, key="dial_mtd"))
+    s.max_daily_loss = d.number_input("Max daily loss % (0 = none)", 0.0, 99.0, s.max_daily_loss * 100, 0.5, key="dial_mdl") / 100
+    with st.expander("Options dials (design + SIMULATED pricing)", expanded=s.options.structure != "none"):
+        o = s.options
+        a, b, c, d = st.columns(4)
+        o.structure = a.selectbox("Structure", spec.OPT_STRUCTURES, index=spec.OPT_STRUCTURES.index(o.structure), key="dial_ostr")
+        o.kind = b.selectbox("Call / put (single)", ["call", "put"], index=["call", "put"].index(o.kind), key="dial_okind")
+        o.side = c.selectbox("Buy / sell (single)", ["buy", "sell"], index=["buy", "sell"].index(o.side), key="dial_oside")
+        o.contracts = int(d.number_input("Option contracts", 1, 100000, o.contracts, key="dial_ocon"))
+        a, b, c, d = st.columns(4)
+        o.strike_offset = a.number_input("Strike offset % from spot", 0.5, 49.0, o.strike_offset * 100, 0.5, key="dial_ooff") / 100
+        o.expiry_days = int(b.number_input("Expiry (days)", 1, 90, o.expiry_days, key="dial_oexp"))
+        o.hedge_offset = c.number_input("Hedge wing % beyond strike (0 = none)", 0.0, 49.0, o.hedge_offset * 100, 0.5, key="dial_ohedge") / 100
+        o.max_loss_cap = d.number_input("Max-loss cap % of account (0 = none)", 0.0, 100.0, o.max_loss_cap * 100, 1.0, key="dial_ocap") / 100
+        st.caption("Option prices are SIMULATED with Black-Scholes at recent realised volatility. Delta's option chain "
+                   "(GET /v2/tickers?contract_types=call_options,put_options) was not used in this prototype.")
+    errs = spec.validate(s, prod["max_leverage"])
+    for f, m in errs.items():
+        st.error(f"{f}: {m}")
+    SS["flow_spec"] = s.to_dict()
+    SS["flow_valid"] = not errs
+    if SS.get("flow_run_hash") and SS["flow_run_hash"] != s.hash():
+        st.warning("You changed dials while a paper run exists. Reset the live paper run (step 5) to apply them.")
+    with st.expander("StrategySpec JSON"):
+        st.json(s.to_dict())
+    why("Every later step (Passport, stress test, drift watch) measures *this* exact set of dials. "
+        "Changing a dial creates a new spec hash.")
+    return s
+
+
+# ---------------------------------------------------------------- step 2
+def step_feedback(s, prod, pbadge, cdf, cbadge):
+    st.subheader("2 · Dial feedback and pre-flight")
+    st.caption("Plain-language trade-offs of your dials, computed by code. Warnings never block you.")
+    base = SS.get("flow_baseline")
+    if base is None:
+        r = paper.simulate(cdf, s, prod, None)
+        days = max(1e-9, (cdf.time.max() - cdf.time.min()).total_seconds() / 86400)
+        base = passport.baseline_stats(r.trades, days)
+    for f in feedback.dial_feedback(s, prod, cdf, base):
+        md(f"{B(f['badge'])} **{f['title']}:** {f['text']}")
+        with st.expander(f"Formula: {f['title']}"):
+            st.code(f["formula"])
+    md(f"<span style='color:#8a96b0;font-size:.8rem'>Fees and margins: {B(pbadge)} from /v2/products/{s.symbol}. "
+       f"Daily range from {B(cbadge)} candles.</span>")
+    st.markdown("#### Pre-flight check")
+    w = feedback.preflight(s, prod, base)
+    if not w:
+        st.success("No pre-flight warnings.")
+    for x in w:
+        st.warning(f"⚠ {x['text']}")
+    why("Most retail losses come from size and leverage, not from the entry signal. These checks catch the "
+        "classic ones before the first trade.")
+
+
+# ---------------------------------------------------------------- step 3
+def step_passport(s, prod, cdf, cbadge, fund, hist, now, demo=False):
+    st.subheader("3 · Strategy Passport")
+    st.caption("A saved snapshot of how this strategy normally behaves. Drift is measured against it.")
+    if cdf is None or len(cdf) < s.slow + 20:
+        st.info("Need more candles: the slow EMA needs history. Pick a longer timeframe or smaller slow EMA.")
+        return
+    auto = demo and not SS.get("flow_pp")
+    if st.button("Create Passport", key="flow_mkpp", type="primary") or auto:
+        with st.spinner("Running the baseline on real prices…"):
+            pp, _ = passport.build(s, prod, cdf, fund, hist, now=now, data_badge=cbadge)
+            path = passport.save(pp)
+            SS["flow_pp"], SS["flow_baseline"] = pp, pp["baseline"]
+            st.success(f"Saved {path.name}")
+    pp = SS.get("flow_pp")
+    if not pp:
+        st.info("No Passport yet: click Create Passport.")
+        return
+    if pp["spec_hash"] != s.hash():
+        st.warning("This Passport belongs to an older set of dials. Create a new one.")
+    b, r = pp["baseline"], pp["designed_for_regime"]
+    md(f"Prices {B(pp['window']['prices_badge'])} · trades {B('PAPER')} · funding {B(pp['funding_badge'])} · "
+       f"window {pp['window']['start'][:10]} → {pp['window']['end'][:10]} ({pp['window']['days']} days, {pp['window']['timeframe']})")
+    a, bb, c, d = st.columns(4)
+    a.metric("Built for", r["trend"].title(), r["vol"], delta_color="off", help=f"Trend strength (efficiency ratio, {r['window_bars']} bars) {r['trend_strength']:.2f}; "
+                                           f"7-day vol {r['vol_ann']:.0%} = percentile {r['vol_percentile']:.0%}")
+    bb.metric("Trades / day", f"{b['trades_per_day']:.2f}")
+    c.metric("Win rate", "—" if b["win_rate"] is None else f"{b['win_rate']:.0%}")
+    d.metric("Fees+funding share", "—" if b["fee_share"] is None else f"{b['fee_share']:.0%}")
+    a, bb, c, d = st.columns(4)
+    a.metric("Avg win", "—" if b["avg_win"] is None else f"{b['avg_win']:,.2f} USD")
+    bb.metric("Avg loss", "—" if b["avg_loss"] is None else f"{b['avg_loss']:,.2f} USD")
+    c.metric("Expectancy / trade", "—" if b["expectancy"] is None else f"{b['expectancy']:+,.2f} USD")
+    d.metric("Max drawdown", f"{pp['max_drawdown']:.1%}")
+    md(f"All figures above: {B('PAPER')} (pretend trades on {B(pp['window']['prices_badge'])} prices).")
+    if pp["confidence"] == "low":
+        st.warning(f"Low confidence: only {b['trades']} baseline trades (< {C.MIN_TRADES}). Saved anyway.")
+    st.caption(f"Guardrails: max daily loss {pp['guardrails']['max_daily_loss']:.0%}, max {pp['guardrails']['max_trades_day']} "
+               f"trades/day, size cap {pp['guardrails']['size_cap_notional']:,.0f} USD. Spec hash {pp['spec_hash']}.")
+    why("Without a 'normal', a losing week can't be told apart from a broken strategy. The Passport is that normal.")
+
+
+# ---------------------------------------------------------------- step 4
+def step_stress(s, prod, hist, hsrc, fund, demo=False):
+    st.subheader("4 · Crash stress test")
+    st.caption("Replays your strategy through the most violent windows in Delta's real data. " + STRESS_NOTE)
+    st.info(STRESS_NOTE + " It shows how the dials behave under stress, not what will happen next.")
+    if hist is None:
+        st.warning("No stress windows in data: see coverage (scripts/check_data_coverage.py).")
+        return
+    md(f"Prices {B('REAL')} {hsrc[:160]} · results {B('PAPER')} · funding "
+       f"{B('REAL' if fund is not None else 'ESTIMATE')} (only the last 90 days are real; older windows use the "
+       f"cached/latest rate, {B('ESTIMATE')})")
+    if s.timeframe != "1h":
+        st.caption(f"Your timeframe is {s.timeframe}; the stress test replays on 1h candles (the cached Trade Data resolution).")
+    if st.button("Run crash stress test", key="flow_stress_btn", type="primary") or (demo and not SS.get("flow_stress")):
+        bar = st.progress(0.0, "Finding the worst windows…")
+        t0 = time.time()
+        wins = stress.find_windows(hist)
+        s1h = spec.StrategySpec.from_dict(dict(s.to_dict(), timeframe="1h"))
+        rows = stress.replay(hist, s1h, prod, fund, wins, progress=lambda f: bar.progress(f, "Replaying…"))
+        SS["flow_stress"] = {"rows": rows, "score": stress.strength_score(rows, s.account), "secs": time.time() - t0,
+                             "hash": s.hash()}
+        bar.empty()
+    res = SS.get("flow_stress")
+    if not res:
+        st.info("No results yet: click Run crash stress test.")
+        return
+    rows, sc = res["rows"], res["score"]
+    if len(rows) < 3:
+        st.warning(f"Only {len(rows)} stress windows exist in the available data.")
+    a, b = st.columns([1, 2])
+    a.metric("Strength Score", "—" if sc["score"] is None else f"{sc['score']:.0f} / 100")
+    a.caption(f"{B('ESTIMATE')} heuristic", unsafe_allow_html=True)
+    b.markdown("**Formula:** `100 - (40 x dd_term + 30 x loss_event_share + 30 x fee_loss_term)`, clamped to 0-100")
+    b.markdown(f"- dd_term = min(worst drawdown {sc['worst_drawdown']:.1%} / {C.SCORE_DD_CAP:.0%}, 1)"
+               f"{' = 1 (a liquidation happened)' if sc['dd_term'] == 1 and any(r['liquidated'] for r in rows) else ''} → **{sc['dd_term']:.2f}**\n"
+               f"- loss_event_share = losing windows / windows → **{sc['loss_event_share']:.2f}**\n"
+               f"- fee_loss_term = costs {sc['costs']:,.0f} / (|total P&L| {sc['abs_total_pnl']:,.0f} + costs) → **{sc['fee_loss_term']:.2f}**")
+    tab = pd.DataFrame([{"Window": r["event"], "P&L (USD)": round(r["pnl"], 2), "Max drawdown": f"{r['max_drawdown']:.1%}",
+                         "Trades": r["trades"], "Fees": round(r["fees"], 2), "Funding": round(r["funding"], 2),
+                         "Liquidated": "YES" if r["liquidated"] else "no", "Worst trade": round(r["worst_trade"], 2)}
+                        for r in rows])
+    st.dataframe(tab, hide_index=True, width="stretch")
+    fig = go.Figure(go.Bar(x=[r["event"].split(":")[0] for r in rows], y=[r["pnl"] for r in rows],
+                           marker_color=["#ef4444" if r["pnl"] < 0 else "#22c55e" for r in rows]))
+    fig.update_layout(template="plotly_dark", height=260, margin=dict(l=10, r=10, t=30, b=10), title="P&L per window (PAPER)",
+                      paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", yaxis_title="USD")
+    st.plotly_chart(fig, width="stretch", key="stress_bar")
+    fig2 = go.Figure()
+    for r in rows:
+        e = r["equity"]
+        if len(e):
+            dd = (e["equity"].cummax() - e["equity"]) / e["equity"].cummax()
+            fig2.add_trace(go.Scatter(x=(e["time"] - e["time"].iloc[0]).dt.total_seconds() / 3600, y=-dd * 100,
+                                      mode="lines", name=r["event"].split(":")[0]))
+    fig2.update_layout(template="plotly_dark", height=260, margin=dict(l=10, r=10, t=30, b=10), title="Drawdown curves (PAPER)",
+                       xaxis_title="hours into window", yaxis_title="drawdown %", paper_bgcolor="#0b1220", plot_bgcolor="#0b1220")
+    st.plotly_chart(fig2, width="stretch", key="stress_dd")
+    for r in rows:
+        st.markdown("- " + stress.one_liner(r) + (f" Options leg: {r['options_pnl']:+,.0f} USD (SIMULATED pricing)."
+                                                  if "options_pnl" in r else ""))
+    st.caption(f"Finished in {res['secs']:.1f} s. Same fee ({prod['taker_fee']:.2%} taker) and slippage "
+               f"({C.DEFAULT_SLIPPAGE:.2%}/side, {B('ESTIMATE')}) as the paper run.", unsafe_allow_html=True)
+    why("Backtests average over calm and wild periods. Strategies usually die in the wild ones; this shows "
+        "what your dials do there, with liquidation checked candle by candle.")
+
+
+# ---------------------------------------------------------------- step 5
+def _paper_state():
+    return SS.setdefault("flow_paper", {"running": False, "mode": "offline replay", "cursor": None, "start": None,
+                                        "speed": 60, "hash": None, "stopped": None})
+
+
+def step_paper(s, prod, cdf, cbadge, fund, demo, now):
+    st.subheader("5 · Live paper run")
+    st.caption("Pretend trades on Delta prices. Signals use CLOSED candles only; fills at the next candle's open plus "
+               "modelled slippage. Nothing is sent to Delta.")
+    ps = _paper_state()
+    a, b, c, d = st.columns([1.3, 1, 1, 1])
+    mode_opts = ["offline replay"] if (demo or _off()) else ["offline replay", "live (poll Delta)"]
+    ps["mode"] = a.radio("Mode", mode_opts, index=0 if ps["mode"] not in mode_opts else mode_opts.index(ps["mode"]),
+                         key="flow_pmode", horizontal=True)
+    ps["speed"] = b.select_slider("Replay speed", [1, 10, 60, 600], value=ps["speed"], key="flow_speed",
+                                  help="Minutes of market time per second.", disabled=ps["mode"] != "offline replay")
+    auto = demo and ps["cursor"] is None and not SS.get("flow_demo_started")
+    if auto:
+        SS["flow_demo_started"] = True
+        ps["speed"] = 600
+    if c.button("▶ Start" if not ps["running"] else "⏸ Pause", key="flow_pstart", width="stretch") or auto:
+        if not ps["running"] and ps["cursor"] is None:
+            begin = cdf["time"].iloc[-1] - pd.Timedelta(days=7) if ps["mode"] == "offline replay" else pd.Timestamp(now, unit="s", tz="UTC")
+            ps.update(start=begin, cursor=begin, hash=s.hash(), stopped=None)
+            SS["flow_run_hash"] = s.hash()
+        ps["running"] = not ps["running"]
+        st.rerun()
+    if d.button("⟲ Reset", key="flow_preset_btn", width="stretch"):
+        SS["flow_paper"] = {"running": False, "mode": ps["mode"], "cursor": None, "start": None, "speed": ps["speed"],
+                            "hash": None, "stopped": None}
+        SS.pop("flow_run_hash", None)
+        st.rerun()
+    if ps["hash"] and ps["hash"] != s.hash():
+        st.warning("Dials changed since this run started. Press Reset to apply them.")
+        ps["running"] = False
+
+    @st.fragment(run_every=1.0 if ps["running"] else None)
+    def live_panel():
+        ps = _paper_state()
+        if ps["cursor"] is None:
+            st.info("No run yet: press Start. Offline replay plays the last 7 days of cached prices at the chosen speed.")
+            return
+        if ps["mode"] == "offline replay":
+            if ps["running"]:
+                ps["cursor"] = min(cdf["time"].iloc[-1], ps["cursor"] + pd.Timedelta(minutes=ps["speed"]))
+                if ps["cursor"] >= cdf["time"].iloc[-1]:
+                    ps["running"], ps["stopped"] = False, "Replay reached the end of the cached data."
+            visible = cdf[cdf["time"] <= ps["cursor"]]
+            src_badge, upd = cbadge, f"replay clock {ps['cursor']:%d %b %H:%M} UTC"
+        else:
+            live = _candles(s.timeframe, 3, _off())
+            visible, src_badge = live[0], live[1]
+            upd = f"fetched {live[3]}"
+        r = paper.simulate(visible, s, prod, fund, start=ps["start"], force_close=False)
+        if r.wiped or r.liquidated:
+            ps["running"] = False
+            ps["stopped"] = "Paper position liquidated: run stopped." if r.liquidated else "Paper account wiped out: run stopped."
+        SS["flow_live_trades"] = r.trades
+        eq = r.equity
+        md(f"Prices {B(src_badge)} · trades {B('PAPER')} · {upd}")
+        if ps["stopped"]:
+            st.warning(ps["stopped"])
+        a, b, c, d = st.columns(4)
+        last_eq = float(eq["equity"].iloc[-1]) if len(eq) else s.account
+        a.metric("Equity", f"{last_eq:,.2f} USD", f"{last_eq - s.account:+,.2f}")
+        b.metric("Closed trades", len(r.trades))
+        c.metric("Running drawdown", f"{paper.max_drawdown(eq['equity']) if len(eq) else 0:.1%}")
+        d.metric("Fees / funding", f"{r.trades['fees'].sum() if len(r.trades) else 0:,.2f} / "
+                                   f"{r.trades['funding'].sum() if len(r.trades) else 0:,.2f}")
+        if r.open_position:
+            op = r.open_position
+            st.markdown(f"**Open position:** {op['side']} {op['contracts']} contracts from {op['entry']:,.1f} · "
+                        f"unrealised {op['unrealised']:+,.2f} USD · liquidation ≈ {op['liq']:,.0f} {B('ESTIMATE')}",
+                        unsafe_allow_html=True)
+        if len(eq):
+            fig = go.Figure(go.Scatter(x=eq["time"], y=eq["equity"], mode="lines", line=dict(color="#fd7d02")))
+            fig.update_layout(template="plotly_dark", height=230, margin=dict(l=10, r=10, t=10, b=10),
+                              paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", yaxis_title="USD (PAPER)")
+            st.plotly_chart(fig, width="stretch", key="paper_eq_live")
+        if len(r.trades):
+            st.dataframe(r.trades[["entry_time", "exit_time", "side", "contracts", "entry_fill", "exit_fill", "exit_reason",
+                                   "fees", "funding", "net"]].round({"entry_fill": 1, "exit_fill": 1, "fees": 2, "funding": 2, "net": 2}).iloc[::-1], hide_index=True, width="stretch", height=200)
+    live_panel()
+    why("A strategy that looked fine in a backtest can behave differently with real-time prices, fees and "
+        "funding. The paper run is the first contact with reality, at zero risk.")
+
+
+# ---------------------------------------------------------------- step 6
+def _drift_trades(demo):
+    live = SS.get("flow_live_trades")
+    use_sim = demo or SS.get("flow_use_sim", True) or live is None or len(live) < C.MIN_TRADES
+    if use_sim:
+        return simdata.drift_scenario(SS["flow_pp"]), "SIMULATED"
+    return live, "PAPER"
+
+
+def step_drift(demo):
+    st.subheader("6 · Drift watch")
+    st.caption("Compares recent trades to the Passport. Ignores normal losing streaks; needs persistent evidence.")
+    pp = SS["flow_pp"]
+    live = SS.get("flow_live_trades")
+    n_live = 0 if live is None else len(live)
+    SS["flow_use_sim"] = st.toggle(f"Use the SIMULATED drift scenario (paper run has {n_live} trades; drift watch needs "
+                                   f"{C.MIN_TRADES})", value=SS.get("flow_use_sim", True) or n_live < C.MIN_TRADES,
+                                   key="flow_simtog", disabled=demo or n_live < C.MIN_TRADES)
+    trades, tb = _drift_trades(demo)
+    states, w = drift.watch_series(trades, pp)
+    SS["flow_drift"] = {"trades": trades, "badge": tb, "states": states, "state": states["state"].iloc[-1] if len(states) else "NOT ENOUGH DATA"}
+    cur = SS["flow_drift"]["state"]
+    md(f"Trades {B(tb)}" + (" · generated to match the Passport, then drift (seeded, repeatable)" if tb == "SIMULATED" else ""))
+    md(f"<div style='display:inline-block;padding:8px 18px;border-radius:10px;border:2px solid {COL[cur]};"
+       f"color:{COL[cur]};font-weight:800;font-size:1.3rem'>{cur}</div>")
+    last = drift.DriftWatch(pp)
+    for i in range(1, len(trades) + 1):
+        res = last.update(trades.iloc[:i], at=trades["exit_time"].iloc[i - 1])
+    if res["dials"]:
+        st.markdown("**Which dial is being hurt**")
+        for x in res["dials"]:
+            st.markdown(f"- **{x['dial']}**: {x['why']}  \n  <span style='color:#8a96b0'>Evidence: {x['evidence']}</span>",
+                        unsafe_allow_html=True)
+    if w.ignored:
+        x = w.ignored[0]
+        st.caption(f"Ignored as normal: a {x['streak']}-loss streak around trade {x['trade']} was not unusual for the "
+                   f"Passport win rate (p ≥ {C.STREAK_P}).")
+    fig = go.Figure(go.Scatter(x=states["trade"], y=trades["net"].cumsum(), mode="lines", line=dict(color="#94a3b8"),
+                               name="cumulative P&L"))
+    for s0 in ("HEALTHY", "WATCH", "ALERT", "NOT ENOUGH DATA"):
+        m = states["state"] == s0
+        fig.add_trace(go.Scatter(x=states.loc[m, "trade"], y=trades["net"].cumsum()[m.values], mode="markers",
+                                 marker=dict(color=COL[s0], size=8), name=s0))
+    fig.update_layout(template="plotly_dark", height=260, margin=dict(l=10, r=10, t=10, b=10), xaxis_title="closed trade #",
+                      yaxis_title=f"USD ({tb})", paper_bgcolor="#0b1220", plot_bgcolor="#0b1220")
+    st.plotly_chart(fig, width="stretch", key="drift_chart")
+    if w.timeline:
+        st.markdown("**State timeline**")
+        st.dataframe(pd.DataFrame([{"trade #": t["trade"], "time": str(t["at"])[:16], "from": t["from"], "to": t["to"]}
+                                   for t in w.timeline]), hide_index=True, width="stretch")
+    with st.expander("Thresholds used"):
+        st.markdown(f"- Minimum trades: {C.MIN_TRADES}; window: last {C.DRIFT_WINDOW} trades\n"
+                    f"- Losing streak counts only if P(streak this long | Passport win rate) < {C.STREAK_P}\n"
+                    f"- CUSUM on standardised P&L, k = {C.CUSUM_K}, alarm h = {C.CUSUM_H}\n"
+                    f"- WATCH after {C.PERSIST} evaluations in a row with evidence; ALERT when evidence strength ≥ 3; "
+                    f"back to HEALTHY after {C.RECOVER} clean evaluations")
+    why("A strategy rarely breaks in one trade. It drifts. Catching the drift early is the difference between a "
+        "small drawdown and a blown account.")
+
+
+# ---------------------------------------------------------------- step 7
+def step_explain():
+    st.subheader("7 · Explain why")
+    st.caption("Splits each loss into market move, slippage, fees and funding. The parts add up exactly to the loss.")
+    dd = SS["flow_drift"]
+    trades, tb = dd["trades"], dd["badge"]
+    losers = trades[trades["net"] < 0]
+    if losers.empty:
+        st.info("No losses yet.")
+        return
+    sp = attribution.split_all(trades.tail(C.DRIFT_WINDOW * 2), losers_only=True)
+    fig = go.Figure()
+    colors = {"market": "#60a5fa", "slippage": "#f59e0b", "fees": "#ef4444", "funding": "#a78bfa"}
+    for k in attribution.PARTS:
+        fig.add_trace(go.Bar(x=sp["trade"].astype(str), y=sp[k], name=k, marker_color=colors[k]))
+    fig.update_layout(barmode="relative", template="plotly_dark", height=280, margin=dict(l=10, r=10, t=10, b=10),
+                      xaxis_title="losing trade (recent)", yaxis_title=f"USD ({tb})", paper_bgcolor="#0b1220", plot_bgcolor="#0b1220")
+    st.plotly_chart(fig, width="stretch", key="attr_bar")
+    tot = attribution.total(losers.tail(C.DRIFT_WINDOW))
+    a, b, c, d, e = st.columns(5)
+    for col, k in zip((a, b, c, d), attribution.PARTS):
+        col.metric(k.title(), f"{tot[k]:+,.2f}")
+    e.metric("= Total loss", f"{tot['net']:+,.2f}", help=f"rounding residual {tot['rounding']:+.2e}")
+    md(f"{B(tb)} · rounding residual {tot['rounding']:+.2e} USD")
+    cause = attribution.main_cause(tot) or "market"
+    span = (pd.Timestamp(trades["exit_time"].iloc[-1]) - pd.Timestamp(trades["entry_time"].iloc[-C.DRIFT_WINDOW])).total_seconds() / 86400
+    tpd = C.DRIFT_WINDOW / span if span > 0 else None
+    templ = attribution.sentence(tot, SS["flow_pp"], tpd)
+    facts = {"total_loss_usd": round(tot["net"], 2), "market_usd": round(tot["market"], 2), "slippage_usd": round(tot["slippage"], 2),
+             "fees_usd": round(tot["fees"], 2), "funding_usd": round(tot["funding"], 2), "largest_part": cause,
+             "dial": attribution.DIAL_FOR[cause][0], "trades_per_day_now": round(tpd or 0, 2),
+             "trades_per_day_passport": round(SS["flow_pp"]["baseline"].get("trades_per_day") or 0, 2)}
+    dial = {"market": "entry signal", "slippage": "timeframe", "fees": "max trades per day", "funding": "holding time"}[cause]
+    out = llm.explain(facts, {"summary": templ, "main_cause": cause, "dial": dial, "confidence": "high"})
+    st.markdown(f"> {out['summary']}")
+    tag = {"ai": "AI-written, numbers computed by code", "saved": "AI-written (saved), numbers computed by code",
+           "template": "Template text (no AI); numbers computed by code"}[out["source"]]
+    st.caption(tag)
+    with st.expander("Show the numbers"):
+        st.json(facts)
+    why("'I lost money' has four different fixes. Losing to the market means the signal or regime; losing to "
+        "fees means trading less often; slippage means order type; funding means holding time.")
+
+
+# ---------------------------------------------------------------- step 8
+def step_advice():
+    st.subheader("8 · Advice: you decide")
+    st.caption("A size suggestion and a log of your choice. Nothing is executed. DriftGuard never places orders.")
+    dd, pp = SS["flow_drift"], SS["flow_pp"]
+    state = dd["state"]
+    ok, why_txt = advice.shadow_recovered(dd["trades"], pp)
+    size, msg = advice.recommend(state, ok)
+    a, b = st.columns([1, 2])
+    a.metric("Suggested size", f"{size:.0%}")
+    a.markdown(B("ESTIMATE", "rule-based"), unsafe_allow_html=True)
+    b.markdown(f"**{msg}**")
+    b.markdown("Ladder: " + " → ".join(f"**{x:.0%}**" if abs(x - size) < 1e-9 else f"{x:.0%}" for x in C.LADDER))
+    b.caption(f"Return to 100% rule: {why_txt}")
+    if state in ("HEALTHY", "NOT ENOUGH DATA"):
+        st.success("Nothing to advise: HEALTHY." if state == "HEALTHY" else "Not enough trades yet to advise.")
+    wi = advice.what_if(dd["trades"], ladder_size=size if size < 1 else C.LADDER[1])
+    st.markdown("**What would have happened over the last 10 trades**")
+    st.dataframe(pd.DataFrame([{"Option": x["option"], "P&L (USD)": round(x["pnl"], 2)} for x in wi]), hide_index=True)
+    md(f"{B(dd['badge'])} trades · {B('ESTIMATE')} scaling (P&L assumed proportional to size)")
+    log = SS.setdefault("flow_choices", [])
+    reason = st.text_input("Your reason (optional)", key="flow_reason", placeholder="e.g. market too wild this week")
+    c1, c2, c3 = st.columns(3)
+    for col, (lbl, choice) in zip((c1, c2, c3), (("Reduce size", f"reduce to {size if size < 1 else C.LADDER[1]:.0%}"),
+                                                  ("Pause", "pause"), ("Keep going", "keep going (100%)"))):
+        if col.button(lbl, key=f"flow_choice_{choice}", width="stretch"):
+            advice.log_choice(log, choice, reason, state, pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M:%S UTC"))
+    if log:
+        st.markdown("**Choice log** (recorded only; nothing was executed)")
+        st.dataframe(pd.DataFrame(log).iloc[::-1], hide_index=True, width="stretch")
+
+
+# ---------------------------------------------------------------- page
+def render(demo=False):
+    now = int(time.time())
+    prod, pbadge = _product()
+    if demo:
+        _demo_prepare(prod)
+    s = spec.StrategySpec.from_dict(SS["flow_spec"]) if "flow_spec" in SS else spec.preset("Beginner EMA trend")
+    cdf, cbadge, csrc, cfetched, cnotes = _candles(s.timeframe, TF_DAYS[s.timeframe], _off())
+    fund = _funding(_off())
+    hist, hsrc = _history(_off())
+
+    def ready(i):
+        if i <= 1:
+            return True, ""
+        if not SS.get("flow_valid", True):
+            return False, "Fix the dial errors in step 1 first."
+        if i == 2:
+            return True, ""
+        if i == 3:
+            return True, ""
+        if not SS.get("flow_pp"):
+            return False, "Create the Passport in step 3 first."
+        if i in (4, 5, 6):
+            return True, ""
+        if not SS.get("flow_drift"):
+            return False, "Open step 6 (drift watch) first."
+        return True, ""
+
+    if demo:
+        st.info("🧭 Flow demo: a preset strategy, cached real prices and a SIMULATED drift scenario. No network needed. "
+                "Use **Skip to next ▶** to walk through all 8 steps.")
+    step = stepper(ready)
+    chip(cnotes)
+    if step == 1:
+        s = step_build(prod, demo)
+    elif step == 2:
+        step_feedback(s, prod, pbadge, cdf, cbadge)
+    elif step == 3:
+        step_passport(s, prod, cdf, cbadge, fund, hist, now, demo)
+    elif step == 4:
+        step_stress(s, prod, hist, hsrc, fund, demo)
+    elif step == 5:
+        step_paper(s, prod, cdf, cbadge, fund, demo, now)
+    elif step == 6:
+        step_drift(demo)
+    elif step == 7:
+        step_explain()
+    elif step == 8:
+        step_advice()
+    st.divider()
+    nav(step, ready, "Skip to next ▶" if demo else "Next ▶")
+    with st.expander("Glossary"):
+        for k, v in GLOSSARY.items():
+            st.markdown(f"**{k.title()}**: {v}")
+    st.caption(f"Data: prices {cbadge} from {csrc[:90]} (fetched {cfetched}) · products {pbadge} · "
+               f"history: {hsrc[:90] if hsrc else 'unavailable'} · times in UTC")
+
+
+def _demo_prepare(prod):
+    """Deterministic demo: preset, Passport and stress results prepared from cached data, no network."""
+    if SS.get("flow_demo_ready"):
+        return
+    s = spec.preset("Demo: EMA trend, 10x, no stop")
+    SS["flow_spec"] = s.to_dict()
+    SS["flow_preset"] = "Demo: EMA trend, 10x, no stop"
+    SS["flow_valid"] = True
+    SS["flow_step"] = 1
+    SS["flow_use_sim"] = True
+    SS["flow_demo_ready"] = True

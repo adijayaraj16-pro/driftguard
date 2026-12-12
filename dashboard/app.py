@@ -26,6 +26,7 @@ AUDIT_PATH = os.path.join(DATA, "allocation_audit.jsonl")
 ROOT = os.path.dirname(HERE)
 SYMBOL = "BTCUSD"
 
+_ORIG_OFFLINE = os.environ.get("DG_OFFLINE", "").strip() in ("1", "true", "yes")
 st.set_page_config(page_title="DriftGuard · Delta Demo", page_icon="🛡️", layout="wide")
 st.markdown("""<style>
 .st-key-dg_health_card{position:relative;border:1px solid #1f2a44;border-radius:14px;padding:16px 18px;overflow:hidden;background:#0b1220}
@@ -125,6 +126,9 @@ with st.sidebar:
                          help="Adds a plain-English note next to the important numbers.")
     effects_on = st.toggle("✨ Effects on/off", value=True, key="dg_effects",
                            help="Decorative WebGL effects. Also off automatically if your system asks for reduced motion.")
+    flow_demo = st.toggle("🧭 Flow demo (8 steps, offline)", value=False, key="dg_flow_demo",
+                          help="Deterministic walkthrough of the 8-step flow on cached data. No network.")
+    big_font = st.toggle("🔠 Large fonts (projector)", value=False, key="dg_big")
     demo_on = st.toggle("🎬 Demo mode (guided story, works offline)", value=False,
                         help="Walks through DriftGuard in 8 steps with one sentence to read aloud per step.")
     use_sim = st.toggle("Show SIMULATED example when the Demo account is unavailable or has no fills yet", value=True)
@@ -229,13 +233,25 @@ def origin_badge(origin):
            "unavailable": "UNAVAILABLE"}[origin], {"real": "real", "simulated": "sim", "unavailable": "bad"}[origin])
 
 
+if big_font:
+    st.markdown("<style>html,body,[class*='st-']{font-size:1.12rem}</style>", unsafe_allow_html=True)
+st.markdown("<div style='border:1px solid #f59e0b55;color:#fbbf24;border-radius:8px;padding:4px 12px;font-size:.85rem'>"
+            "⚠ Advice only. DriftGuard never places orders. Not financial advice.</div>", unsafe_allow_html=True)
+if flow_demo:
+    os.environ["DG_OFFLINE"] = "1"
+    import flow_ui
+    flow_ui.render(demo=True)
+    st.stop()
+elif not _ORIG_OFFLINE:
+    os.environ.pop("DG_OFFLINE", None)
+
 if demo_on:
     demo_view.render(badge, md, {"testnet": "real", "public": "real", "cached": "cached", "synthetic": "sim"}[md.origin],
                      cv, get_hourly(), regime.hmm_latest(ROOT), (int(recent_n), int(baseline_n), float(drop)), EXAMPLE_PATH)
     st.stop()
 
-tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = st.tabs(
-    ["⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
+tab_f, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = st.tabs(
+    ["🧭 8-step flow", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
      "🧭 Regime Matcher", "🔍 Loss Explainer", "⚖️ Paper allocation"])
 
 # ---------------------------------------------------------------- market
@@ -931,3 +947,8 @@ with tab_l:
             continue
         with st.expander(term):
             st.markdown(f"{meaning}\n\n**Why it matters:** {why}")
+
+
+with tab_f:
+    import flow_ui
+    flow_ui.render(demo=False)

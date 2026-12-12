@@ -8,3 +8,6 @@
 __pycache__/
 .pytest_cache/
 **/.streamlit/telegram.json
+logs/
+data/cache/*.tmp
+data/cache/build_hourly.log

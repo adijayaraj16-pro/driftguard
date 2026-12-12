@@ -570,6 +570,9 @@ def _demo_prepare(prod):
     s = spec.preset("Demo: EMA trend, 10x, no stop")
     SS["flow_spec"] = s.to_dict()
     SS["flow_preset"] = "Demo: EMA trend, 10x, no stop"
+    for k in [k for k in SS if str(k).startswith("dial_")] + ["flow_pp", "flow_stress", "flow_drift", "flow_paper",
+                                                               "flow_live_trades", "flow_run_hash", "flow_demo_started"]:
+        SS.pop(k, None)
     SS["flow_valid"] = True
     SS["flow_step"] = 1
     SS["flow_use_sim"] = True

@@ -36,7 +36,7 @@ which is git-ignored. **Never commit keys.** Without a key the dashboard shows c
 | `train_*.py`, `engine/`, `out_*` | Regime-model training and the strategy-health engine experiments |
 | `live/` | Live data scripts |
 
-Raw Delta monthly trade dumps (~1.8 GB) are not in the repo; the training scripts download/aggregate them
+Raw Delta monthly trade dumps (~1.8 GB) are stored with Git LFS (install Git LFS before cloning); aggregate them with
 (`aggregate_delta_trades.py`).
 
 ## Honest labels

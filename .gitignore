@@ -1,14 +1,9 @@
-# secrets — never commit
+# secrets — never commit (teammates add their own read-only key from the sidebar)
 .streamlit/secrets.toml
 **/secrets.toml
 .env
 *.env
-# local environment and big raw data
+# local Python environment (rebuilt by SETUP.bat)
 .venv/
 __pycache__/
 .pytest_cache/
-*.zip
-data/delta_trades/
-# personal local state
-dashboard/data/signals.db
-dashboard/data/allocation_audit.jsonl

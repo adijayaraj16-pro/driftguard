@@ -1,0 +1,44 @@
+﻿Loaded 942 days of Delta features (2024-04-01 to 2026-12-07)
+Features used: ['ret_7d', 'rv5_7d', 'rv5_ratio', 'range', 'activity_z']
+Train: 437 days, Test: 437 days
+DriftGuard Regime Matcher (Delta tick features) - training report
+==================================================================
+Train: 437 days (2024-04-20 to 2025-06-30)
+Test:  437 days (2025-07-01 to 2026-12-07)
+Train log-likelihood: -1955.8
+Features: ret_7d, rv5_7d, rv5_ratio, range, activity_z
+
+State means (real units):
+          ret_7d  rv5_7d  rv5_ratio  range  activity_z
+CALM       0.009   0.394      0.854  0.032      -0.080
+ELEVATED   0.033   0.646      0.975  0.040       0.244
+STRESS    -0.066   0.641      1.900  0.086       0.503
+
+Transition matrix (row = today, column = tomorrow):
+           CALM  ELEVATED  STRESS
+CALM      0.958     0.000   0.042
+ELEVATED  0.121     0.856   0.023
+STRESS    0.000     0.365   0.635
+
+Expected days per regime spell: CALM 24.1, ELEVATED 6.9, STRESS 2.7
+
+Share of days by regime (train): CALM 65.4%, ELEVATED 26.5%, STRESS 8.0%
+Share of days by regime (test): CALM 78.7%, ELEVATED 11.2%, STRESS 10.1%
+
+Sanity checks:
+  2024-08-05 Aug 2024 yen carry unwind (expect STRESS)    -> STRESS  (p_stress 1.00)
+  2026-12-03 Dec 2026 crash day 1 (expect STRESS)         -> STRESS  (p_stress 1.00)
+  2026-12-04 Dec 2026 crash day 2 (expect STRESS)         -> STRESS  (p_stress 1.00)
+  2026-12-05 Dec 2026 crash day 3 (expect STRESS)         -> STRESS  (p_stress 1.00)
+  quietest month 2025-09 (expect mostly CALM): CALM 100.0%
+
+Data gaps longer than 3 days (missing in Delta's files):
+  2025-11-16 -> 2025-11-25 (9 days)
+  2026-03-19 -> 2026-03-27 (8 days)
+  2026-05-10 -> 2026-05-18 (8 days)
+  2026-06-23 -> 2026-07-01 (8 days)
+  2026-07-26 -> 2026-08-07 (12 days)
+  2026-09-01 -> 2026-10-20 (49 days)
+
+Chart saved to out_delta\regimes.png
+Saved model and outputs to ./out_delta

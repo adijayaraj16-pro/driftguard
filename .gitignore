@@ -1,0 +1,14 @@
+# secrets — never commit
+.streamlit/secrets.toml
+**/secrets.toml
+.env
+*.env
+# local environment and big raw data
+.venv/
+__pycache__/
+.pytest_cache/
+*.zip
+data/delta_trades/
+# personal local state
+dashboard/data/signals.db
+dashboard/data/allocation_audit.jsonl

@@ -1,0 +1,41 @@
+﻿Downloading BTC daily candles from delta ...
+  delta: 1079 days, 2023-12-29 to 2026-12-11
+Downloading BTC daily candles from binance ...
+  binance: 2902 days, 2019-01-01 to 2026-12-11
+Saved 2902 days to data\btc_daily.csv
+Downloading Deribit DVOL (implied volatility) ...
+  DVOL: 2089 days, 2021-03-24 to 2026-12-11
+Features used: ['ret_7d', 'rv_7d', 'vol_ratio', 'range', 'dvol', 'iv_rv_gap']
+Train: 1379 days (2021-03-24 to 2024-12-31)
+Test:  710 days (2025-01-01 to 2026-12-11)
+DriftGuard Regime Matcher - training report
+============================================
+Train log-likelihood: -6323.8
+Features: ret_7d, rv_7d, vol_ratio, range, dvol, iv_rv_gap
+
+State means (real units):
+          ret_7d  rv_7d  vol_ratio  range   dvol  iv_rv_gap
+CALM       0.012  0.372      0.934  0.031  0.520      0.124
+TRENDING   0.000  0.522      0.846  0.046  0.748      0.132
+STRESS    -0.012  0.820      1.059  0.066  0.831      0.034
+
+Transition matrix (row = today, column = tomorrow):
+           CALM  TRENDING  STRESS
+CALM      0.987     0.000   0.013
+TRENDING  0.020     0.948   0.032
+STRESS    0.000     0.067   0.933
+
+Expected days per regime spell: CALM 77.5, TRENDING 19.2, STRESS 15.0
+
+Share of days by regime (train): CALM 43.5%, TRENDING 31.6%, STRESS 24.9%
+Share of days by regime (test): CALM 83.7%, STRESS 8.6%, TRENDING 7.7%
+
+Sanity check on known events (expect STRESS on crash days):
+  2021-05-19 May 2021 crash                   -> STRESS
+  2022-06-13 Celsius/3AC                      -> STRESS
+  2022-11-09 FTX collapse                     -> STRESS
+  2023-07-15 quiet summer 2023 (expect CALM)  -> CALM
+  2024-08-05 Aug 2024 yen carry unwind        -> STRESS
+
+Chart saved to out\regimes.png
+Saved model and outputs to ./out

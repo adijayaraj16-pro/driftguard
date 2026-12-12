@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DriftGuard briefing</title>
+<meta name="claude:search" content="A briefing document for a hackathon team member about DriftGuard, a risk-control prototype for BTC trading strategies on Delta Exchange. It explains the challenge, the solution, the demo, the pitch script, likely judge questions with honest answers, and a glossary of trading, statistics and engineering concepts. Long-form study guide with section links, step diagrams and tables.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e6eef7);--soft:light-dark(#4a5d75,#9fb2c8);--sky:#4fb3e8;--band:light-dark(#4fb3e8,#123a5c);--bandink:light-dark(#10223a,#e6eef7);--card:light-dark(#f2f8fd,#10233a);--line:light-dark(#d6e6f2,#1f3a57);--acc:#ff7a1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.92em}html{scroll-padding-top:72px}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.1;margin:0 0 .5em}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(26px,3.4vw,36px);margin-top:.2em}h3{font-size:20px;margin-top:1.4em}
+.w{max-width:1240px;margin:0 auto;padding:0 20px}
+.top{background:var(--band);color:var(--bandink);padding:44px 0 36px}
+.top p{max-width:760px;font-size:18px}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:26px 0 8px}
+.flow div{background:light-dark(#ffffffcc,#0b1726);border-radius:10px;padding:14px;font-size:14.5px}
+.flow b{display:block;font-family:Outfit,sans-serif;font-size:17px;margin-bottom:2px}
+.flow .hot{background:var(--acc);color:#10223a}
+nav.scroll{display:flex;gap:6px;padding:10px 20px;border-bottom:1px solid var(--line);background:var(--bg);white-space:nowrap}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+nav a{color:var(--ink);text-decoration:none;padding:6px 10px;border-radius:999px;font-size:14px}
+nav a:hover,nav a:focus-visible{background:var(--card);outline:2px solid var(--sky)}
+section{padding:42px 0;border-bottom:1px solid var(--line)}
+.lead{font-size:18px;max-width:820px}
+p,li{max-width:820px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.card{background:var(--card);border-radius:12px;padding:18px 20px}
+.card h3{margin-top:0}
+.key{border-left:5px solid var(--acc);background:var(--card);padding:14px 18px;border-radius:0 10px 10px 0;max-width:860px}
+.big{font-family:Outfit,sans-serif;font-size:34px;color:var(--acc);line-height:1}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:Outfit,sans-serif;font-weight:600}
+.steps{counter-reset:s;list-style:none;padding:0}
+.steps li{counter-increment:s;position:relative;padding:10px 0 10px 52px;border-bottom:1px solid var(--line)}
+.steps li::before{content:counter(s);position:absolute;left:0;top:10px;width:36px;height:36px;border-radius:50%;background:var(--sky);color:#10223a;font:700 17px/36px Outfit,sans-serif;text-align:center}
+details{background:var(--card);border-radius:10px;padding:12px 16px;margin:8px 0;max-width:900px}
+summary{cursor:pointer;font-weight:600}
+details p{margin:.6em 0 .2em}
+.tag{display:inline-block;font-size:13px;padding:2px 9px;border-radius:999px;background:var(--acc);color:#10223a;font-weight:600}
+.bar{display:grid;grid-template-columns:9em 1fr 4.5em;gap:8px;align-items:center;font-size:14px;margin:5px 0}
+.bar span{height:14px;border-radius:7px;background:var(--sky);display:block}
+.bar span.o{background:var(--acc)}
+.note{color:var(--soft);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="top"><div class="w">
+<h1>DriftGuard: notice when a trading strategy stops working, and cut its size before it costs you</h1>
+<p>Everything a teammate needs before the IIT Bombay demo on 17–18 Dec: the challenge, what we built, how to demo and pitch it, the questions judges will ask, and the concepts to actually understand. Nothing here needs to be memorised word for word: read it twice, then explain it back in your own words.</p>
+<div class="flow">
+<div><b>1 · Market</b>Live BTCUSD from Delta. Is the market calm or stressed?</div>
+<div><b>2 · Signal</b>Write down the trade you intend, before placing it</div>
+<div><b>3 · Fill Check</b>How much worse did the real fill come in? (slippage)</div>
+<div><b>4 · Loss Explainer</b>Where did the money go: market, slippage, fees, funding</div>
+<div><b>5 · Health</b>Has the win rate dropped? → WATCH</div>
+<div class="hot"><b>6 · Size</b>Cut the next trade 100 → 70 → 40%, restore step by step</div>
+</div>
+</div></header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#challenge">The challenge</a><a href="#idea">Our idea</a><a href="#built">What we built</a><a href="#demo">The demo</a><a href="#results">Results</a><a href="#pitch">Pitch script</a><a href="#qa">Judge Q&amp;A</a><a href="#concepts">Concepts</a><a href="#tech">Tech stack</a><a href="#day">Demo-day checklist</a>
+</nav>
+
+<main class="w">
+
+<section id="challenge">
+<h2>The challenge: a strategy that worked yesterday can quietly stop working today</h2>
+<p class="lead">We are building for the Delta Exchange problem statement at the IIT Bombay hackathon (17–18 Dec). Our pitch deck frames it as three questions a trader needs answered after losses:</p>
+<div class="grid">
+<div class="card"><h3>Is the strategy weakening?</h3>Or is this just a normal losing streak? Every strategy loses sometimes; the hard part is telling bad luck from a broken edge.</div>
+<div class="card"><h3>Have market conditions changed?</h3>A strategy that makes money in calm markets can bleed in a crash. Which market are we in now?</div>
+<div class="card"><h3>What contributed to the loss?</h3>The market moved against us? We got bad fills (slippage)? Fees? Funding? Each has a different fix.</div>
+</div>
+<p>Delta Exchange is a crypto derivatives exchange (futures, perpetuals, options), with an India platform and a <b>Demo</b> (testnet) environment that has fake money but real APIs. Judges will want to see that we actually use Delta's API and data, not only slides.</p>
+<p class="note">Before the event, re-read the official problem statement text from the organisers and check that each bullet in it maps to a screen in our demo. This briefing describes our framing of it.</p>
+</section>
+
+<section id="idea">
+<h2>Our idea: an early-warning system plus an automatic "turn the volume down" knob</h2>
+<div class="key"><p><b>One-sentence version:</b> DriftGuard watches a strategy's results and the market's mood, and when the evidence says the strategy's edge is fading it shrinks the next trade (100% → 70% → 40% → 0%), while a full-size "paper copy" keeps trading in the background so we know exactly when to scale back up.</p></div>
+<h3>Why shrink instead of stop?</h3>
+<p>Turning a strategy fully off on every bad week throws away the recovery. Keeping it at 100% through a real breakdown is how accounts blow up. Sizing down is the middle path: you lose less while you find out, and you keep a foot in the door.</p>
+<h3>The four ideas that make it more than a stop-loss</h3>
+<div class="grid">
+<div class="card"><h3>Compare to its own normal</h3>"Win rate fell 20% below <i>this strategy's own</i> baseline", not an arbitrary absolute bar. A strategy that normally wins 40% is not broken at 40%.</div>
+<div class="card"><h3>Confirmation (hysteresis)</h3>Cut only when the slump persists for several trades in a row on two windows. Three losses then wins = no cut. This is what stops false alarms.</div>
+<div class="card"><h3>Paper copy (digital twin)</h3>A shadow book that always trades at 100%. It tells us what we're avoiding or missing, and its health is the evidence for restoring size.</div>
+<div class="card"><h3>Fast down, slow up</h3>Cuts happen quickly; restoring goes one level at a time after a run of good trades. Losing money is worse than missing some upside.</div>
+</div>
+</section>
+
+<section id="built">
+<h2>What we built: a working Streamlit dashboard, a research engine and two trained market models</h2>
+<table class="stack">
+<thead><tr><th>Piece</th><th>What it does</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td>Dashboard</td><td>8 tabs plus a guided Demo mode. Reads live BTCUSD candles and our Delta Demo account (read-only key, HMAC-signed requests). Labels every panel REAL / CACHED / SIMULATED.</td><td><code>dashboard\app.py</code>, <code>dashboard\dg\</code></td></tr>
+<tr><td>Fill Check</td><td>Links a recorded signal to the actual Delta order; quantity-weighted fill price; slippage in USD before fees.</td><td><code>dg\fillcheck.py</code>, <code>dg\store.py</code> (SQLite)</td></tr>
+<tr><td>Strategy health</td><td>Win rate of the last 10 closed trades vs the 20 before. WATCH when it falls 20% (relative).</td><td><code>dg\drift.py</code></td></tr>
+<tr><td>Paper allocation</td><td>Next-trade size with confirmation and staged recovery; every change goes to an audit log (JSONL).</td><td><code>dg\allocation.py</code>, <code>dg\audit.py</code></td></tr>
+<tr><td>Regime Matcher</td><td>Live: rolling volatility vs its 30-day normal → CALM / ELEVATED / STRESS, plus trend. Also shows our two trained HMMs.</td><td><code>dg\regime.py</code>, <code>out\</code>, <code>out_delta\</code></td></tr>
+<tr><td>Loss Explainer</td><td>Splits a closed trade into price move at intended prices, entry slippage, exit slippage, fees, funding. Parts add up exactly.</td><td><code>dg\explain.py</code></td></tr>
+<tr><td>Research engine</td><td>Five detectors fused into one risk score, digital twin, recovery engine; backtested on two BTC strategies and six scenarios against two simple baselines.</td><td><code>engine\</code>, results in <code>out_engine\results.md</code></td></tr>
+<tr><td>Market models</td><td>Hidden Markov Models: one on daily BTC + implied volatility (2020→), one on Delta's own trade data (Apr 2024→).</td><td><code>train_regime.py</code>, <code>train_delta_regime.py</code></td></tr>
+<tr><td>Tests</td><td>59 automated tests (signing, slippage maths, drift, allocation, regimes, Loss Explainer, outage handling).</td><td><code>dashboard\tests\</code></td></tr>
+</tbody></table>
+<h3>Honesty rules we follow (say this to judges, they like it)</h3>
+<ul>
+<li>Every number on screen says where it came from: live Delta data, a saved copy, or simulated.</li>
+<li>No look-ahead: models only use data available at that moment (the "forward filter").</li>
+<li>We place no orders automatically. DriftGuard recommends; the trader decides. The API key is read-only.</li>
+<li>We wrote down where DriftGuard loses, not only where it wins (see Results).</li>
+</ul>
+</section>
+
+<section id="demo">
+<h2>The demo: double-click, turn on Demo mode, press "Next step" eight times</h2>
+<p>Run <code>E:\DRIFTGUARD\START_DEMO.bat</code> (or <code>START_DEMO_OFFLINE.bat</code> if the Wi-Fi is bad). In the sidebar switch on <b>🎬 Demo mode</b>. Each step shows one sentence in an orange box: read it out, point at the number, press Next.</p>
+<ol class="steps">
+<li><b>Live market &amp; regime.</b> Real BTCUSD prices from Delta; volatility vs its 30-day normal gives CALM / ELEVATED / STRESS.</li>
+<li><b>Record the signal.</b> Before trading we log side + intended price. That's the yardstick for execution quality.</li>
+<li><b>Fill Check.</b> Intended vs weighted fill × BTC quantity = slippage in USD. Judges can check it with a calculator.</li>
+<li><b>Loss Explainer.</b> A losing trade split into market move, entry/exit slippage, fees, funding. Residual = 0.</li>
+<li><b>Strategy health → WATCH.</b> Baseline 70% wins, recent 30%; alarm line 70% × (1 − 20%) = 56%; 30% ≤ 56% → WATCH.</li>
+<li><b>Allocation cut.</b> Confirmed slump → 70% after trade 38, → 40% after trade 42. Paper copy keeps trading.</li>
+<li><b>False alarm.</b> Three losses then recovery: never confirmed, size stays 100%. Shows we don't over-react.</li>
+<li><b>Recovery &amp; trade-off.</b> Size restored step by step. Throttling cut the worst drawdown 490 → 389 USD but final profit was 1,216 vs 1,427 USD. Protection costs some upside; we show both.</li>
+</ol>
+<p class="note">Steps 2–8 use simulated trades (labelled) because our Delta Demo account has no trades yet. If we place one real Demo trade before the event, step 3 becomes real data.</p>
+</section>
+
+<section id="results">
+<h2>Results: big help when a strategy really decays, a cost in false alarms and slow recovery</h2>
+<p>From the research engine (<code>out_engine\results.md</code>): a short-straddle options strategy on BTC, "decay" scenario (the edge fades away), compared with doing nothing.</p>
+<div class="grid">
+<div class="card"><p>Max drawdown (worst peak-to-bottom fall)</p>
+<div class="bar"><em>No control</em><span style="width:100%"></span><b>37.3%</b></div>
+<div class="bar"><em>DriftGuard</em><span class="o" style="width:38%"></span><b>14.1%</b></div></div>
+<div class="card"><p>Sharpe ratio (return per unit of risk)</p>
+<div class="bar"><em>No control</em><span style="width:51%"></span><b>1.08</b></div>
+<div class="bar"><em>DriftGuard</em><span class="o" style="width:100%"></span><b>2.13</b></div></div>
+<div class="card"><p>Net return</p>
+<div class="bar"><em>No control</em><span style="width:63%"></span><b>+52%</b></div>
+<div class="bar"><em>DriftGuard</em><span class="o" style="width:100%"></span><b>+82%</b></div></div>
+</div>
+<h3>Where it loses (know these cold; judges respect it)</h3>
+<ul>
+<li><b>Healthy strategy:</b> about 5 false-alarm cuts in 2 years cost return (+211% vs +290% with no control).</li>
+<li><b>Real 2025–26 straddle data:</b> worst of the systems tested (+9.8% vs +34.9%); it cut too early and missed the rebound. It did soften the Dec 2026 crash window (−4.1% vs −7.5%).</li>
+<li><b>Sudden shocks (Aug 2024):</b> no help; the loss happens in one day, before any detector can react. DriftGuard is for slow decay, not crashes. A hard stop-loss still handles crashes.</li>
+<li><b>Slow recovery:</b> 47–55 days back to 100% after a temporary drawdown. That is the price of "fast down, slow up".</li>
+<li><b>Weak-edge strategies</b> (the trend strategy): the edge is too small vs the noise to detect decay reliably.</li>
+</ul>
+</section>
+
+<section id="pitch">
+<h2>Pitch script: problem, insight, demo, proof, honesty, ask</h2>
+<details open><summary>60-second version</summary>
+<p>"Every trader has a strategy that worked until it didn't. The problem is that a broken strategy and an unlucky week look the same for a while, so people either panic-quit or keep betting full size into a breakdown.</p>
+<p>DriftGuard answers three questions: is the strategy weakening, has the market changed, and what caused the loss. It compares the strategy to its own normal, labels the market calm, elevated or stress, and splits each loss into market move, slippage, fees and funding.</p>
+<p>When the slump is confirmed, it doesn't switch you off, it turns the size down: 100, 70, 40. A full-size paper copy keeps trading, so when the edge comes back we scale up again, step by step.</p>
+<p>It runs on Delta Exchange's API with live BTCUSD data and a read-only key. In our tests, on a decaying strategy it cut the worst drawdown from 37% to 14%. And we'll show you where it loses too."</p></details>
+<details><summary>3-minute structure (who says what)</summary>
+<p><b>0:00 Problem (30 s).</b> The three questions. A loss alone doesn't tell you why.</p>
+<p><b>0:30 Insight (30 s).</b> Compare to the strategy's own baseline; confirm before acting; size down instead of stop; paper copy for recovery.</p>
+<p><b>1:00 Live demo (90 s).</b> Demo mode steps 1 → 8, one sentence each.</p>
+<p><b>2:30 Proof + honesty (20 s).</b> 37% → 14% drawdown on decay; costs some return on healthy strategies and is slow to recover; doesn't stop one-day crashes.</p>
+<p><b>2:50 Ask (10 s).</b> Next: plug into real Delta accounts for live sizing suggestions, options Greeks in the Loss Explainer.</p></details>
+</section>
+
+<section id="qa">
+<h2>Judge Q&amp;A: short, honest answers</h2>
+<details><summary>Isn't this just a stop-loss?</summary><p>No. A stop-loss reacts to price on one trade. DriftGuard reacts to the strategy's <i>performance over many trades</i> and changes the size of future trades. They complement each other: the hard stop still handles one-day crashes.</p></details>
+<details><summary>Why 20%, 10 trades, 20 trades, 4 in a row?</summary><p>Chosen to be simple and explainable, and adjustable in the sidebar. We didn't optimise them on the test data, because optimising would overfit. In the engine, thresholds are calibrated from the strategy's own pre-cut-off history (bootstrapped quantiles).</p></details>
+<details><summary>How do you avoid look-ahead bias?</summary><p>The HMM is trained only on data before the split date; afterwards it labels each day using only past data (forward filter). The baseline window always comes before the recent window. Allocation decided after trade N applies to trade N+1.</p></details>
+<details><summary>Why does it say ELEVATED when your models say STRESS?</summary><p>Different inputs and horizons. The live rule compares the last 24 hours of volatility to the last 30 days; the HMMs are daily models fed with weekly features (and implied volatility for one of them). We show both, labelled, rather than hide a disagreement.</p></details>
+<details><summary>Is the data real?</summary><p>Prices and the regime data: real (Delta's API). Contract size: verified from Delta's product API (0.001 BTC). The trades in the demo: simulated and labelled, because our Demo account has no trades yet. The Fill Check and Loss Explainer work the same way on real Delta fills.</p></details>
+<details><summary>What if Delta's API is down?</summary><p>Short timeouts, then fallback: Demo API → public API → saved copy → simulated, each labelled. There is also a fully offline mode. Delta's Demo server did go down during our build, which is why we built this.</p></details>
+<details><summary>How do you know the "70% → 30%" drop isn't just luck?</summary><p>With 10 trades it can be luck, which is exactly why we only WATCH first and need confirmation before cutting. The engine adds statistical detectors (CUSUM, Bayesian edge probability, drawdown percentile vs bootstrapped history) to put a probability on it.</p></details>
+<details><summary>Does it place trades?</summary><p>No. Read-only API key; it recommends a size. The trader places orders. That's deliberate for safety and for accountability (every recommendation is logged with its reason).</p></details>
+<details><summary>What would you build next?</summary><p>Live connection to real accounts with per-strategy tagging, options Greeks (vega/theta) in the Loss Explainer, funding data, and learning the thresholds per strategy from more history.</p></details>
+</section>
+
+<section id="concepts">
+<h2>Concepts to genuinely understand</h2>
+<p class="lead">If you can explain each of these with an example, you won't sound like you memorised anything.</p>
+
+<h3>Trading basics</h3>
+<table class="stack"><thead><tr><th>Concept</th><th>Plain meaning</th><th>Example in DriftGuard</th></tr></thead><tbody>
+<tr><td>Perpetual future (perp)</td><td>A futures contract with no expiry; you bet on price up (long) or down (short) with leverage.</td><td>BTCUSD perpetual on Delta.</td></tr>
+<tr><td>Contract size</td><td>How much BTC one contract represents.</td><td>1 BTCUSD contract = 0.001 BTC, so 15 contracts = 0.015 BTC.</td></tr>
+<tr><td>Funding rate</td><td>Periodic payment between longs and shorts that keeps the perp price near spot.</td><td>A cost component in the Loss Explainer.</td></tr>
+<tr><td>Maker / taker fee</td><td>Makers add orders to the book (cheaper), takers hit existing orders (dearer).</td><td>"Fees" component.</td></tr>
+<tr><td>Slippage</td><td>Difference between the price you intended and the price you got.</td><td>Buy: (fill − signal) × BTC. Sell: (signal − fill) × BTC. Positive = cost.</td></tr>
+<tr><td>VWAP / weighted fill</td><td>Average price weighted by quantity when an order fills in pieces.</td><td>40 @ 46,010 + 60 @ 46,020 → 46,016.</td></tr>
+<tr><td>Realised / unrealised P&amp;L</td><td>Profit locked in by closing vs profit on paper on an open position.</td><td>Demo account tab shows unrealised; closed trades are realised.</td></tr>
+<tr><td>Mark price</td><td>Fair price the exchange uses for P&amp;L and liquidations, not the last trade.</td><td>Positions panel.</td></tr>
+<tr><td>Position sizing / allocation</td><td>How big each trade is relative to normal.</td><td>100 / 70 / 40 / 0%.</td></tr>
+</tbody></table>
+
+<h3>Performance and risk metrics</h3>
+<table class="stack"><thead><tr><th>Metric</th><th>Plain meaning</th><th>Watch out for</th></tr></thead><tbody>
+<tr><td>Win rate</td><td>Share of trades that made money.</td><td>A 30% win rate can be fine if winners are much bigger than losers.</td></tr>
+<tr><td>Payoff ratio</td><td>Average win ÷ average loss.</td><td>Read together with win rate.</td></tr>
+<tr><td>Drawdown / max drawdown</td><td>Fall from the highest point; the worst such fall.</td><td>What actually hurts traders and investors.</td></tr>
+<tr><td>Sharpe ratio</td><td>Average return ÷ volatility of returns (annualised).</td><td>Treats upside swings as "risk" too.</td></tr>
+<tr><td>Sortino ratio</td><td>Like Sharpe but only penalises downside swings.</td><td>Usually higher than Sharpe.</td></tr>
+<tr><td>Edge</td><td>The strategy's expected profit per trade after costs.</td><td>Small edge + big noise = hard to detect decay.</td></tr>
+</tbody></table>
+
+<h3>Options (for the straddle strategy and Greeks questions)</h3>
+<table class="stack"><thead><tr><th>Concept</th><th>Plain meaning</th></tr></thead><tbody>
+<tr><td>Call / put</td><td>Right to buy / sell at a strike price by expiry.</td></tr>
+<tr><td>Short straddle</td><td>Sell a call and a put at the same strike: earn premium if price stays still, lose big on large moves.</td></tr>
+<tr><td>Implied volatility (IV), DVOL</td><td>The volatility the option price implies; DVOL is Deribit's 30-day BTC IV index.</td></tr>
+<tr><td>Delta, gamma</td><td>Price sensitivity to the underlying; how fast delta changes.</td></tr>
+<tr><td>Vega</td><td>Sensitivity to implied volatility.</td></tr>
+<tr><td>Theta</td><td>Value lost per day as time passes (sellers earn it).</td></tr>
+<tr><td>Black–Scholes</td><td>Standard option pricing formula; we use it to simulate the straddle.</td></tr>
+</tbody></table>
+
+<h3>Statistics and machine learning</h3>
+<table class="stack"><thead><tr><th>Concept</th><th>Plain meaning</th><th>Where we use it</th></tr></thead><tbody>
+<tr><td>Regime</td><td>A market "mood" that lasts a while: calm, elevated, stress.</td><td>Regime Matcher.</td></tr>
+<tr><td>Hidden Markov Model (HMM)</td><td>Assumes the market is in one of a few hidden states that switch with certain probabilities; each state produces typical data (volatility, returns).</td><td>Our two regime models (3 states each).</td></tr>
+<tr><td>Transition matrix</td><td>Probability of moving from each state to each other state tomorrow.</td><td>STRESS spells last ~15 days on average in the daily model.</td></tr>
+<tr><td>Forward filter</td><td>Estimating today's state using only data up to today.</td><td>No look-ahead in live labelling.</td></tr>
+<tr><td>Look-ahead bias</td><td>Accidentally using future information in a backtest. Makes results look too good.</td><td>Why we split train/test by date.</td></tr>
+<tr><td>Overfitting / in- vs out-of-sample</td><td>Tuning to past noise; results that don't hold on new data.</td><td>Thresholds kept simple; v1→v2 design change disclosed.</td></tr>
+<tr><td>Concept drift</td><td>The relationship a model or strategy relies on changes over time.</td><td>The whole product: strategy drift.</td></tr>
+<tr><td>CUSUM</td><td>Cumulative sum of small deviations below normal; alarms when the total gets too big. Good at catching slow drops.</td><td>Engine detector (30% weight).</td></tr>
+<tr><td>ADWIN</td><td>Adaptive window change detector: finds when recent data's average differs from older data.</td><td>Engine detector.</td></tr>
+<tr><td>Bayesian probability</td><td>Updating a belief with new evidence: P(edge &gt; 0 | recent trades).</td><td>Edge probability detector.</td></tr>
+<tr><td>Bootstrap</td><td>Resampling past data many times to see what "normal" variation looks like.</td><td>Drawdown envelope, risk thresholds.</td></tr>
+<tr><td>Hysteresis</td><td>Different thresholds for switching on and off, so a system doesn't flicker.</td><td>Fast cut, slow restore; confirmation counts.</td></tr>
+<tr><td>False positive / negative</td><td>Alarm with no problem / problem with no alarm. The trade-off at the heart of any detector.</td><td>False-alarm replay (step 7).</td></tr>
+</tbody></table>
+
+<h3>Engineering</h3>
+<table class="stack"><thead><tr><th>Concept</th><th>Plain meaning</th></tr></thead><tbody>
+<tr><td>REST API, endpoint</td><td>Web addresses a program calls to get data, e.g. <code>/v2/history/candles</code>, <code>/v2/fills</code>.</td></tr>
+<tr><td>HMAC signing</td><td>Proving a request came from the key owner without sending the secret: signature = HMAC-SHA256(secret, method + timestamp + path + query + body).</td></tr>
+<tr><td>Testnet / Demo</td><td>Exchange copy with fake money and real APIs.</td></tr>
+<tr><td>WebSocket</td><td>A connection that streams live updates (our live price page).</td></tr>
+<tr><td>Fallback / graceful degradation</td><td>When a source fails, use the next best one and say so.</td></tr>
+<tr><td>Audit trail</td><td>Append-only log of every decision and its reason.</td></tr>
+<tr><td>Unit tests</td><td>Small automatic checks that the maths is right (59 of them).</td></tr>
+</tbody></table>
+</section>
+
+<section id="tech">
+<h2>Tech stack</h2>
+<p>Python 3, pandas, NumPy, hmmlearn (HMMs), scikit-learn, river (ADWIN), Streamlit (dashboard), Plotly (charts), SQLite (signal log), requests (Delta API), pytest (tests), Playwright (screenshots and recording). Data: Delta Exchange API and trade-history files, Binance daily history, Deribit DVOL.</p>
+</section>
+
+<section id="day">
+<h2>Demo-day checklist</h2>
+<ol class="steps">
+<li>The night before: run <code>START_DEMO.bat</code> once with internet, so the saved data is fresh.</li>
+<li>Laptop charged, charger packed; the walkthrough video (<code>demo_video\driftguard_full_walkthrough.mp4</code>) as a backup if anything fails.</li>
+<li>At the venue: <code>START_DEMO.bat</code>; if Wi-Fi is bad, close it and use <code>START_DEMO_OFFLINE.bat</code>.</li>
+<li>Sidebar → Demo mode → walk 8 steps. Keep the "Start here" tab ready for questions.</li>
+<li>Agree who presents and who drives the laptop; practise the 60-second version out loud three times.</li>
+<li>Have the "where it loses" list ready; say it before the judges ask.</li>
+</ol>
+</section>
+</main>
+</body>
+</html>

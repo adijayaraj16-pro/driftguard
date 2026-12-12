@@ -1,6 +1,6 @@
 {
   "id": "6dbdf00cff46",
-  "created_utc": "2026-12-12T18:10:01+00:00",
+  "created_utc": "2026-12-12T18:33:04+00:00",
   "spec": {
     "name": "Demo: EMA trend, 10x, no stop",
     "symbol": "BTCUSD",
@@ -40,7 +40,7 @@
     "trend_strength": 0.10062410582844347,
     "trend": "sideways",
     "vol_ann": 0.7850713079917725,
-    "vol_percentile": 0.9574676430517711,
+    "vol_percentile": 0.9502724795640327,
     "vol": "high-vol",
     "label": "sideways, high-vol",
     "window_bars": 72

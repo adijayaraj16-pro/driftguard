@@ -110,10 +110,10 @@ def _setup(sc, i=None):
     s = spec.preset(preset)
     if tf:
         s.timeframe = tf
-    SS["flow_spec"] = s.to_dict()
+    import flow_ui
+    flow_ui.set_dials(s)
+    SS["flow_preset"] = preset
     SS["flow_valid"] = True
-    for k in [k for k in SS if str(k).startswith("dial_")]:
-        del SS[k]
     if SS.get("flow_pp") and SS["flow_pp"].get("spec_hash") != s.hash():
         for k in ("flow_pp", "flow_stress", "flow_drift", "flow_paper", "flow_live_trades", "flow_run_hash", "flow_baseline"):
             SS.pop(k, None)

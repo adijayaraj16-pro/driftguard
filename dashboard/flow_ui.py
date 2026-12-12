@@ -136,47 +136,71 @@ def nav(i, ready, label="Next ▶"):
 
 
 # ---------------------------------------------------------------- step 1
+def set_dials(sp):
+    """Write a StrategySpec into the dial widgets' state. Must run before the dials are drawn (e.g. in an on_click
+    callback): with keyed widgets the browser's old values would otherwise win over a new default."""
+    o = sp.options
+    SS["flow_spec"] = sp.to_dict()
+    SS.update({"dial_dir": sp.direction, "dial_fast": int(sp.fast), "dial_slow": int(sp.slow), "dial_tf": sp.timeframe,
+               "dial_exit": sp.exit_rule, "dial_tp": max(0.1, sp.take_profit * 100), "dial_sl": sp.stop_loss * 100,
+               "dial_lev": float(sp.leverage), "dial_acct": float(sp.account), "dial_size": sp.size_pct * 100,
+               "dial_mtd": int(sp.max_trades_day), "dial_mdl": sp.max_daily_loss * 100, "dial_ostr": o.structure,
+               "dial_okind": o.kind, "dial_oside": o.side, "dial_ocon": int(o.contracts), "dial_ooff": min(49.0, max(0.5, o.strike_offset * 100)),
+               "dial_oexp": int(o.expiry_days), "dial_ohedge": o.hedge_offset * 100, "dial_ocap": o.max_loss_cap * 100})
+
+
+DIAL_KEYS = ("dial_dir", "dial_fast", "dial_slow", "dial_tf", "dial_exit", "dial_tp", "dial_sl", "dial_lev", "dial_acct",
+             "dial_size", "dial_mtd", "dial_mdl", "dial_ostr", "dial_okind", "dial_oside", "dial_ocon", "dial_ooff",
+             "dial_oexp", "dial_ohedge", "dial_ocap")
+
+
+def _load_preset():
+    set_dials(spec.preset(SS.get("flow_preset", "Beginner EMA trend")))
+
+
 def step_build(prod, demo):
     st.subheader("1 · Build your strategy")
     st.caption("Set every dial yourself, or start from a preset. DriftGuard only reads these settings; it never trades them.")
     c1, c2 = st.columns([2, 1])
     names = list(spec.PRESETS)
-    pick = c1.selectbox("Preset", names, key="flow_preset", index=0)
-    if c2.button("Load preset", key="flow_load", width="stretch", help="Replaces all dials with the preset") or "flow_spec" not in SS:
-        SS["flow_spec"] = spec.preset(pick).to_dict()
-        for k in [k for k in SS if str(k).startswith("dial_")]:
-            del SS[k]
+    pick = c1.selectbox("Preset", names, key="flow_preset")
+    c2.button("Load preset", key="flow_load", width="stretch", help="Replaces all dials with the preset",
+              on_click=_load_preset)
+    if "flow_spec" not in SS:
+        set_dials(spec.preset(pick))
+    elif any(k not in SS for k in DIAL_KEYS):          # dials were not drawn last run (other step): restore them
+        set_dials(spec.StrategySpec.from_dict(SS["flow_spec"]))
     s = spec.StrategySpec.from_dict(SS["flow_spec"])
     st.markdown("**Futures dials** (BTCUSD perpetual)")
     a, b, c, d = st.columns(4)
-    s.direction = a.selectbox("Direction", spec.DIRECTIONS, index=spec.DIRECTIONS.index(s.direction), key="dial_dir")
-    s.fast = int(b.number_input("Fast EMA (candles)", 2, 400, s.fast, key="dial_fast"))
-    s.slow = int(c.number_input("Slow EMA (candles)", 3, 800, s.slow, key="dial_slow"))
-    s.timeframe = d.selectbox("Timeframe", spec.TIMEFRAMES, index=spec.TIMEFRAMES.index(s.timeframe), key="dial_tf")
+    s.direction = a.selectbox("Direction", spec.DIRECTIONS, key="dial_dir")
+    s.fast = int(b.number_input("Fast EMA (candles)", 2, 400, "min", key="dial_fast"))
+    s.slow = int(c.number_input("Slow EMA (candles)", 3, 800, "min", key="dial_slow"))
+    s.timeframe = d.selectbox("Timeframe", spec.TIMEFRAMES, key="dial_tf")
     a, b, c, d = st.columns(4)
-    s.exit_rule = a.selectbox("Exit rule", spec.EXITS, index=spec.EXITS.index(s.exit_rule), key="dial_exit",
+    s.exit_rule = a.selectbox("Exit rule", spec.EXITS, key="dial_exit",
                               format_func={"reversal": "signal reversal", "take_profit": "take-profit %"}.get)
-    s.take_profit = b.number_input("Take-profit %", 0.1, 99.0, s.take_profit * 100, 0.5, key="dial_tp",
+    s.take_profit = b.number_input("Take-profit %", 0.1, 99.0, "min", 0.5, key="dial_tp",
                                    disabled=s.exit_rule != "take_profit") / 100
-    s.stop_loss = c.number_input("Stop-loss % (0 = none)", 0.0, 99.0, s.stop_loss * 100, 0.5, key="dial_sl") / 100
-    s.leverage = d.number_input(f"Leverage (1-{prod['max_leverage']}x)", 1.0, 1000.0, float(s.leverage), 1.0, key="dial_lev")
+    s.stop_loss = c.number_input("Stop-loss % (0 = none)", 0.0, 99.0, "min", 0.5, key="dial_sl") / 100
+    s.leverage = d.number_input(f"Leverage (1-{prod['max_leverage']}x)", 1.0, 1000.0, "min", 1.0, key="dial_lev")
     a, b, c, d = st.columns(4)
-    s.account = a.number_input("Account (USD)", 1.0, 1e8, float(s.account), 100.0, key="dial_acct")
-    s.size_pct = b.number_input("Margin per trade (% of account)", 0.1, 100.0, s.size_pct * 100, 1.0, key="dial_size") / 100
-    s.max_trades_day = int(c.number_input("Max trades / day", 1, 500, s.max_trades_day, key="dial_mtd"))
-    s.max_daily_loss = d.number_input("Max daily loss % (0 = none)", 0.0, 99.0, s.max_daily_loss * 100, 0.5, key="dial_mdl") / 100
+    s.account = a.number_input("Account (USD)", 1.0, 1e8, "min", 100.0, key="dial_acct")
+    s.size_pct = b.number_input("Margin per trade (% of account)", 0.1, 100.0, "min", 1.0, key="dial_size") / 100
+    s.max_trades_day = int(c.number_input("Max trades / day", 1, 500, "min", key="dial_mtd"))
+    s.max_daily_loss = d.number_input("Max daily loss % (0 = none)", 0.0, 99.0, "min", 0.5, key="dial_mdl") / 100
     with st.expander("Options dials (design + SIMULATED pricing)", expanded=s.options.structure != "none"):
         o = s.options
         a, b, c, d = st.columns(4)
-        o.structure = a.selectbox("Structure", spec.OPT_STRUCTURES, index=spec.OPT_STRUCTURES.index(o.structure), key="dial_ostr")
-        o.kind = b.selectbox("Call / put (single)", ["call", "put"], index=["call", "put"].index(o.kind), key="dial_okind")
-        o.side = c.selectbox("Buy / sell (single)", ["buy", "sell"], index=["buy", "sell"].index(o.side), key="dial_oside")
-        o.contracts = int(d.number_input("Option contracts", 1, 100000, o.contracts, key="dial_ocon"))
+        o.structure = a.selectbox("Structure", spec.OPT_STRUCTURES, key="dial_ostr")
+        o.kind = b.selectbox("Call / put (single)", ["call", "put"], key="dial_okind")
+        o.side = c.selectbox("Buy / sell (single)", ["buy", "sell"], key="dial_oside")
+        o.contracts = int(d.number_input("Option contracts", 1, 100000, "min", key="dial_ocon"))
         a, b, c, d = st.columns(4)
-        o.strike_offset = a.number_input("Strike offset % from spot", 0.5, 49.0, o.strike_offset * 100, 0.5, key="dial_ooff") / 100
-        o.expiry_days = int(b.number_input("Expiry (days)", 1, 90, o.expiry_days, key="dial_oexp"))
-        o.hedge_offset = c.number_input("Hedge wing % beyond strike (0 = none)", 0.0, 49.0, o.hedge_offset * 100, 0.5, key="dial_ohedge") / 100
-        o.max_loss_cap = d.number_input("Max-loss cap % of account (0 = none)", 0.0, 100.0, o.max_loss_cap * 100, 1.0, key="dial_ocap") / 100
+        o.strike_offset = a.number_input("Strike offset % from spot", 0.5, 49.0, "min", 0.5, key="dial_ooff") / 100
+        o.expiry_days = int(b.number_input("Expiry (days)", 1, 90, "min", key="dial_oexp"))
+        o.hedge_offset = c.number_input("Hedge wing % beyond strike (0 = none)", 0.0, 49.0, "min", 0.5, key="dial_ohedge") / 100
+        o.max_loss_cap = d.number_input("Max-loss cap % of account (0 = none)", 0.0, 100.0, "min", 1.0, key="dial_ocap") / 100
         st.caption("Option prices are SIMULATED with Black-Scholes at recent realised volatility. Delta's option chain "
                    "(GET /v2/tickers?contract_types=call_options,put_options) was not used in this prototype.")
     errs = spec.validate(s, prod["max_leverage"])
@@ -645,12 +669,12 @@ def _demo_prepare(prod):
     if SS.get("flow_demo_ready"):
         return
     s = spec.preset("Demo: EMA trend, 10x, no stop")
-    SS["flow_spec"] = s.to_dict()
     SS["flow_preset"] = "Demo: EMA trend, 10x, no stop"
-    for k in [k for k in SS if str(k).startswith("dial_")] + ["flow_pp", "flow_stress", "flow_drift", "flow_paper",
+    for k in ["flow_pp", "flow_stress", "flow_drift", "flow_paper",
                                                                "flow_live_trades", "flow_run_hash", "flow_demo_started"]:
         SS.pop(k, None)
     SS["flow_valid"] = True
     SS["flow_step"] = 1
     SS["flow_use_sim"] = True
     SS["flow_demo_ready"] = True
+    set_dials(s)

@@ -1,45 +1,71 @@
-# DriftGuard — a crypto risk coach for Delta Exchange algo traders
+# DriftGuard
 
-IIT Bombay hackathon (17–18 Dec), Delta Exchange problem statement.
+Delta Exchange × Techfest (IIT Bombay) Algo Trading Innovation Challenge.
 
-**DriftGuard advises, you decide.** It watches a BTCUSD strategy on Delta Exchange and answers three questions:
-1. **Is the strategy still healthy?** Compares it to its own normal and flags WATCH when it decays (and ignores normal losing streaks).
-2. **Why am I losing?** Splits each loss into market move, slippage (bad fills), fees and funding.
-3. **How big should my next trade be?** 100% → 70% → 40%, and back up when a full-size paper copy proves recovery.
+**DriftGuard senses when a trading strategy stops matching the market, explains why in plain words, and tells the
+trader when to cut risk. The trader always decides. It never places orders or moves money.**
 
-Plus a **beginner coach**: plain-English explanations, a "What just happened?" summary with live crypto headlines,
-a position-size / leverage helper, 22 crypto terms, and a paper strategy running on real Delta prices.
+## The 8-step flow (first tab: "🧭 8-step flow")
+`Build → Dial feedback → Passport → Crash stress test → Live paper run → Drift watch → Explain why → Advice`
 
-It is **read-only**: it never places orders and never moves money.
+| # | Step | What it does |
+|---|---|---|
+| 1 | Build | Set every dial (EMA signal, direction, exit, stop, size, leverage, timeframe, daily caps, options legs) or load a preset |
+| 2 | Dial feedback | Liquidation distance, stop vs daily range, fee drag, risk per trade + 5 pre-flight warnings (never blocking) |
+| 3 | Passport | Baseline run on real Delta prices: regime it was built for, trade frequency, win rate, avg win/loss, cost share |
+| 4 | Crash stress test | Replays the strategy through the worst 5-day windows found in Delta Trade Data (Apr 2024 – Dec 2026); Strength Score with visible formula |
+| 5 | Live paper run | Pretend trades on Delta prices (live polling, or offline replay at 1x-600x); closed-candle signals, next-open fills |
+| 6 | Drift watch | HEALTHY / WATCH / ALERT vs the Passport; ignores normal losing streaks (p >= 0.05); names the dial being hurt |
+| 7 | Explain why | Each loss split into market / slippage / fees / funding, summing exactly; AI or template sentence |
+| 8 | Advice | Size ladder 100% → 70% → 40%, shadow full-size copy for recovery, what-if table, choice log (nothing executed) |
 
-## Run it (Windows)
-1. Install Python 3.10+ (tick "Add to PATH").
-2. Double-click **SETUP.bat** once.
-3. Double-click **START_DEMO.bat** → opens http://127.0.0.1:8501.
-   No internet at the venue? Use **START_DEMO_OFFLINE.bat** (uses saved prices and headlines).
+The older tabs (Start here, Learn & practise, Market, Demo account, Fill Check, Strategy health, Regime Matcher,
+Loss Explainer, Paper allocation) are still there.
 
-Tip: switch on **🎬 Demo mode** in the sidebar for the guided 8-step story.
+## Honesty labels (every number carries one)
+- **REAL**: fetched from Delta (API or Trade Data dumps)
+- **PAPER**: pretend trades on real prices; nothing sent to Delta
+- **SIMULATED**: generated for the demo (seeded, repeatable), e.g. the step-6 drift scenario and option prices
+- **ESTIMATE**: formula-based approximation (liquidation distance, slippage, what-if scaling), formula shown
 
-## Optional: connect a Delta Demo account
-Create a **read-only** API key at Delta Exchange Demo, then use "🔑 Connect Delta Demo API key" in the sidebar
-(or run `dashboard\set_api_key.bat`). The key is stored only in `dashboard/.streamlit/secrets.toml`,
-which is git-ignored. **Never commit keys.** Without a key the dashboard shows clearly labelled SIMULATED examples.
+## Run it
+**Windows:** install Python 3.10+ and Git LFS (https://git-lfs.com), then
+```
+git lfs install
+git clone https://github.com/adijayaraj16-pro/driftguard
+SETUP.bat                 (once)
+START_DEMO.bat            (opens http://127.0.0.1:8501)
+START_DEMO_OFFLINE.bat    (no internet: cached data only)
+```
+**Mac/Linux:** `python3 -m venv .venv && .venv/bin/pip install -r dashboard/requirements.txt && cd dashboard && ../.venv/bin/streamlit run app.py`
 
-## What's in the repo
-| Folder | What |
-|---|---|
-| `dashboard/` | Streamlit app (`app.py`), logic in `dashboard/dg/`, tests in `dashboard/tests/` (run `pytest` there) |
-| `dashboard/effects_config.json` | Optional Unicorn Studio scene IDs for the visual effects |
-| `pitch/DriftGuard_Briefing.html` | Full briefing: the competition, our idea, concepts to learn, judge Q&A |
-| `demo_video/` | 1:42 walkthrough video + contact sheet |
-| `demo_screens/` | Screenshots of every screen |
-| `train_*.py`, `engine/`, `out_*` | Regime-model training and the strategy-health engine experiments |
-| `live/` | Live data scripts |
+**Demo:** sidebar → **🧭 Flow demo (8 steps, offline)** → press **Skip to next ▶** through all 8 steps. No network needed.
 
-Raw Delta monthly trade dumps (~1.8 GB) are stored with Git LFS (install Git LFS before cloning); aggregate them with
-(`aggregate_delta_trades.py`).
+## Data
+- Prices, product specs (contract value, fees, margins) and funding: Delta India public API (`api.india.delta.exchange`),
+  cached in `data/cache/` with a schema version; any failure falls back to the cache with an "offline data" chip.
+- Trade Data: raw monthly BTCUSD trade dumps in `data/delta_trades/` (Git LFS, ~1.8 GB) are streamed into hourly candles by
+  `scripts/build_hourly_candles.py` (resumable). The app only reads the small cache.
+- Coverage: `.venv\Scripts\python.exe scripts\check_data_coverage.py` (writes `data/cache/coverage.json`).
+- If the zips are tiny text files, Git LFS was not installed: run `git lfs pull`.
 
-## Honest labels
-- **REAL:** BTCUSD prices, market mood, contract size (Delta API), live headlines (CoinDesk, Cointelegraph, Decrypt RSS).
-- **PAPER:** the EMA strategy on real prices (pretend trades, nothing sent to Delta).
-- **SIMULATED:** the example trade streams used to demonstrate drift and the size cuts, labelled on screen.
+## Optional keys (never committed)
+- **Delta read-only key** (testnet): sidebar "🔑 Connect Delta Demo API key" → `dashboard/.streamlit/secrets.toml` (git-ignored).
+- **LLM** (optional; works fully without): `LLM_PROVIDER` (anthropic / openai / groq / ollama / none), `LLM_API_KEY`,
+  `LLM_MODEL`. The LLM only rephrases a facts object computed by code; JSON schema, number check, action whitelist,
+  timeout and template fallback are enforced (`dashboard/dg/llm.py`).
+
+## Tests
+`cd dashboard` then `..\.venv\Scripts\python.exe -m pytest -q` → 96 tests, including: attribution sums exactly, no
+look-ahead, Strength Score bounds, drift ignores normal streaks, liquidation maths, each pre-flight rule, LLM guardrails,
+candle paging, LFS pointer detection, **no order-placement code**, offline imports, full offline flow demo.
+
+## Known limitations
+- Option prices are SIMULATED (Black-Scholes at realised vol); Delta's option-chain endpoint is not used yet.
+- API funding history covers the last 90 days; older stress windows use the latest cached rate (ESTIMATE).
+  The funding value is interpreted as percent per 8 h (see DECISIONS.md, unverified).
+- Stress tests run on 1h candles even if the strategy uses 5m/15m.
+- A short live paper run on 1h candles produces few trades, so step 6 uses a labelled SIMULATED drift scenario.
+- Trade Data has ~958 missing hours (filled from the API where it overlaps); isolated bad prints are cleaned.
+
+See `DECISIONS.md` (assumptions), `REPO_AUDIT.md`, `PROGRESS.md`, `pitch/` (deck, script, briefing).

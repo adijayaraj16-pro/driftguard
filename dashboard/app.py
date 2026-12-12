@@ -250,8 +250,8 @@ if demo_on:
                      cv, get_hourly(), regime.hmm_latest(ROOT), (int(recent_n), int(baseline_n), float(drop)), EXAMPLE_PATH)
     st.stop()
 
-tab_f, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = st.tabs(
-    ["🧭 8-step flow", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
+tab_f, tab_j, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = st.tabs(
+    ["🧭 8-step flow", "🧪 Judge tests", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
      "🧭 Regime Matcher", "🔍 Loss Explainer", "⚖️ Paper allocation"])
 
 # ---------------------------------------------------------------- market
@@ -952,3 +952,7 @@ with tab_l:
 with tab_f:
     import flow_ui
     flow_ui.render(demo=False)
+
+with tab_j:
+    import judge_tests
+    judge_tests.render()

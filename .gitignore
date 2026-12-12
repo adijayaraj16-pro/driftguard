@@ -13,3 +13,4 @@ data/cache/*.tmp
 data/cache/build_hourly.log
 data/cache/months_5m/
 data/cache/build_5m.log
+dashboard/tests/.last_run.xml

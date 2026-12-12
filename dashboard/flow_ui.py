@@ -49,8 +49,53 @@ def _history(offline_flag):
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def _funding(offline_flag):
-    s = data.funding_history(90)
+    s = data.funding_history(data.FUNDING_DAYS)
     return None if s is None else s.df
+
+
+@st.cache_data(ttl=600, show_spinner="Loading Delta option chain…")
+def _chain(offline_flag):
+    c = data.option_chain()
+    return (None, "", "", []) if c is None else (c.df, c.source, c.fetched_utc, c.notes)
+
+
+def options_card(s):
+    chain, src, fetched, notes = _chain(_off())
+    st.markdown("#### Your options legs on Delta's live option chain")
+    r = stress.options_today(s, chain)
+    if r is None:
+        st.info("Option chain unavailable (offline and no cache): options are priced only in the stress test (SIMULATED).")
+        return
+    md(f"Contracts, mark prices and IV {B('REAL')} from {src[:70]}… (fetched {fetched}) · shock P&L {B('ESTIMATE')} "
+       f"(Black-Scholes at each leg's own IV)")
+    chip(notes)
+    st.dataframe(pd.DataFrame([{"Contract": l["symbol"], "Side": l["side"], "Strike": f"{l['strike']:,.0f}",
+                                "Expiry": f"{l['expiry']:%d %b %Y %H:%M} UTC", "Mark price (USD/BTC)": round(l["mark"], 2),
+                                "Mark IV": f"{l['iv']:.0%}"} for l in r["legs"]]), hide_index=True, width="stretch")
+    a, b = st.columns(2)
+    a.metric("Premium " + ("collected" if r["premium"] >= 0 else "paid"), f"{abs(r['premium']):,.2f} USD",
+             help=f"{s.options.contracts} contracts x 0.001 BTC x mark prices; BTC spot {r['spot']:,.0f}")
+    worst = min(x["pnl"] for x in r["shock"])
+    b.metric("Worst instant shock (±20%)", f"{worst:+,.2f} USD")
+    st.dataframe(pd.DataFrame([{"BTC move": f"{x['move']:+.0%}", "P&L right after the move": round(x["pnl"], 2),
+                                "P&L if held to expiry": round(r["expiry_pnl"][x["move"]], 2)} for x in r["shock"]]),
+                 hide_index=True)
+    if r["premium"] > 0 and worst < 0:
+        st.caption(f"A 20% move costs about {abs(worst) / r['premium']:.1f}x the premium collected.")
+
+
+@st.cache_data(ttl=3600, show_spinner="Loading your timeframe's history…")
+def _native_history(tf, offline_flag):
+    if tf == "4h":
+        h, src = _history(offline_flag)
+        if h is None:
+            return None, ""
+        g = h.set_index("time").resample("4h")
+        d = pd.DataFrame({"open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(),
+                          "close": g["close"].last(), "volume": g["volume"].sum()}).dropna(subset=["close"]).reset_index()
+        return d, "4h resampled from the 1h history"
+    s = data.history_for_stress(res=tf)
+    return (None, "") if s is None else (s.df, s.source)
 
 
 def _off():
@@ -169,6 +214,8 @@ def step_feedback(s, prod, pbadge, cdf, cbadge):
         st.success("No pre-flight warnings.")
     for x in w:
         st.warning(f"⚠ {x['text']}")
+    if s.options.structure != "none":
+        options_card(s)
     why("Most retail losses come from size and leverage, not from the entry signal. These checks catch the "
         "classic ones before the first trade.")
 
@@ -223,18 +270,26 @@ def step_stress(s, prod, hist, hsrc, fund, demo=False):
     if hist is None:
         st.warning("No stress windows in data: see coverage (scripts/check_data_coverage.py).")
         return
+    f_first = None if fund is None or len(fund) == 0 else fund["time"].min()
+    f_real = f_first is not None and f_first <= hist["time"].min() + pd.Timedelta(days=30)
     md(f"Prices {B('REAL')} {hsrc[:160]} · results {B('PAPER')} · funding "
-       f"{B('REAL' if fund is not None else 'ESTIMATE')} (only the last 90 days are real; older windows use the "
-       f"cached/latest rate, {B('ESTIMATE')})")
+       + (f"{B('REAL')} Delta FUNDING:BTCUSD history from {f_first:%d %b %Y}, charged every 8 h" if f_real else
+          f"{B('ESTIMATE')} (no full funding history cached: a default rate is used where it is missing)"))
+    native, nsrc = _native_history(s.timeframe, _off()) if s.timeframe != "1h" else (None, "")
     if s.timeframe != "1h":
-        st.caption(f"Your timeframe is {s.timeframe}; the stress test replays on 1h candles (the cached Trade Data resolution).")
+        st.caption(f"Windows are found on 1h candles, then replayed on your {s.timeframe} candles ({nsrc[:110]})"
+                   if native is not None else
+                   f"No {s.timeframe} Trade Data candles built (run scripts/build_hourly_candles.py --res 5m): "
+                   f"replaying on 1h candles.")
     if st.button("Run crash stress test", key="flow_stress_btn", type="primary") or (demo and not SS.get("flow_stress")):
         bar = st.progress(0.0, "Finding the worst windows…")
         t0 = time.time()
         wins = stress.find_windows(hist)
-        s1h = spec.StrategySpec.from_dict(dict(s.to_dict(), timeframe="1h"))
-        rows = stress.replay(hist, s1h, prod, fund, wins, progress=lambda f: bar.progress(f, "Replaying…"))
-        SS["flow_stress"] = {"rows": rows, "score": stress.strength_score(rows, s.account), "secs": time.time() - t0,
+        s1h = s if native is not None else spec.StrategySpec.from_dict(dict(s.to_dict(), timeframe="1h"))
+        ivr = stress.iv_to_realised(_chain(_off())[0], hist) if s.options.structure != "none" else None
+        rows = stress.replay(hist, s1h, prod, fund, wins, progress=lambda f: bar.progress(f, "Replaying…"),
+                             iv_ratio=ivr[0] if ivr else 1.0, native=native)
+        SS["flow_stress"] = {"rows": rows, "score": stress.strength_score(rows, s.account), "secs": time.time() - t0, "ivr": ivr,
                              "hash": s.hash()}
         bar.empty()
     res = SS.get("flow_stress")
@@ -252,7 +307,7 @@ def step_stress(s, prod, hist, hsrc, fund, demo=False):
                f"{' = 1 (a liquidation happened)' if sc['dd_term'] == 1 and any(r['liquidated'] for r in rows) else ''} → **{sc['dd_term']:.2f}**\n"
                f"- loss_event_share = losing windows / windows → **{sc['loss_event_share']:.2f}**\n"
                f"- fee_loss_term = costs {sc['costs']:,.0f} / (|total P&L| {sc['abs_total_pnl']:,.0f} + costs) → **{sc['fee_loss_term']:.2f}**")
-    tab = pd.DataFrame([{"Window": r["event"], "P&L (USD)": round(r["pnl"], 2), "Max drawdown": f"{r['max_drawdown']:.1%}",
+    tab = pd.DataFrame([{"Window": r["event"], "Candles": r.get("resolution", "1h"), "P&L (USD)": round(r["pnl"], 2), "Max drawdown": f"{r['max_drawdown']:.1%}",
                          "Trades": r["trades"], "Fees": round(r["fees"], 2), "Funding": round(r["funding"], 2),
                          "Liquidated": "YES" if r["liquidated"] else "no", "Worst trade": round(r["worst_trade"], 2)}
                         for r in rows])
@@ -273,8 +328,14 @@ def step_stress(s, prod, hist, hsrc, fund, demo=False):
                        xaxis_title="hours into window", yaxis_title="drawdown %", paper_bgcolor="#0b1220", plot_bgcolor="#0b1220")
     st.plotly_chart(fig2, width="stretch", key="stress_dd")
     for r in rows:
-        st.markdown("- " + stress.one_liner(r) + (f" Options leg: {r['options_pnl']:+,.0f} USD (SIMULATED pricing)."
+        st.markdown("- " + stress.one_liner(r) + (f" Options leg: {r['options_pnl']:+,.0f} USD, worst point "
+                                                  f"{r['options_worst']:+,.0f} USD (SIMULATED pricing at {r['options_vol']:.0%} vol)."
                                                   if "options_pnl" in r else ""))
+    if res.get("ivr"):
+        ratio, atm, rv = res["ivr"]
+        md(f"Options vol per window = BTC's realised vol before the window x {ratio:.2f}. The {ratio:.2f} is today's "
+           f"at-the-money IV on Delta ({atm:.0%}, {B('REAL')}) / BTC's 14-day realised vol ({rv:.0%}, {B('REAL')}). "
+           f"Result: {B('ESTIMATE')}. Delta does not publish historical option prices for expired contracts here.")
     st.caption(f"Finished in {res['secs']:.1f} s. Same fee ({prod['taker_fee']:.2%} taker) and slippage "
                f"({C.DEFAULT_SLIPPAGE:.2%}/side, {B('ESTIMATE')}) as the paper run.", unsafe_allow_html=True)
     why("Backtests average over calm and wild periods. Strategies usually die in the wild ones; this shows "
@@ -292,26 +353,41 @@ def step_paper(s, prod, cdf, cbadge, fund, demo, now):
     st.caption("Pretend trades on Delta prices. Signals use CLOSED candles only; fills at the next candle's open plus "
                "modelled slippage. Nothing is sent to Delta.")
     ps = _paper_state()
-    a, b, c, d = st.columns([1.3, 1, 1, 1])
+    a, b, c, d, e = st.columns([1.3, 1, 1, 1, 1])
     mode_opts = ["offline replay"] if (demo or _off()) else ["offline replay", "live (poll Delta)"]
     ps["mode"] = a.radio("Mode", mode_opts, index=0 if ps["mode"] not in mode_opts else mode_opts.index(ps["mode"]),
                          key="flow_pmode", horizontal=True)
     ps["speed"] = b.select_slider("Replay speed", [1, 10, 60, 600], value=ps["speed"], key="flow_speed",
                                   help="Minutes of market time per second.", disabled=ps["mode"] != "offline replay")
+    span = cdf["time"].iloc[-1] - cdf["time"].iloc[0]
+    max_days = max(1, int(span.total_seconds() / 86400) - 3)
+    choices = sorted({d0 for d0 in (7, 30, max_days) if d0 <= max_days})
+    ps.setdefault("days", 7)
+    ps["days"] = a.select_slider("Replay the last … days", choices, value=min(choices, key=lambda x: abs(x - ps["days"])),
+                                 key="flow_pdays", disabled=ps["mode"] != "offline replay" or ps["cursor"] is not None)
     auto = demo and ps["cursor"] is None and not SS.get("flow_demo_started")
     if auto:
         SS["flow_demo_started"] = True
         ps["speed"] = 600
     if c.button("▶ Start" if not ps["running"] else "⏸ Pause", key="flow_pstart", width="stretch") or auto:
         if not ps["running"] and ps["cursor"] is None:
-            begin = cdf["time"].iloc[-1] - pd.Timedelta(days=7) if ps["mode"] == "offline replay" else pd.Timestamp(now, unit="s", tz="UTC")
+            begin = cdf["time"].iloc[-1] - pd.Timedelta(days=ps["days"]) if ps["mode"] == "offline replay" else pd.Timestamp(now, unit="s", tz="UTC")
             ps.update(start=begin, cursor=begin, hash=s.hash(), stopped=None)
             SS["flow_run_hash"] = s.hash()
         ps["running"] = not ps["running"]
         st.rerun()
+    if e.button("⏭ Jump to end", key="flow_pjump", width="stretch", disabled=ps["mode"] != "offline replay",
+                help="Finish the offline replay instantly"):
+        if ps["cursor"] is None:
+            begin = cdf["time"].iloc[-1] - pd.Timedelta(days=ps["days"])
+            ps.update(start=begin, hash=s.hash(), stopped=None)
+            SS["flow_run_hash"] = s.hash()
+        ps["cursor"], ps["running"] = cdf["time"].iloc[-1], False
+        ps["stopped"] = "Replay finished (jumped to the end of the cached data)."
+        st.rerun()
     if d.button("⟲ Reset", key="flow_preset_btn", width="stretch"):
         SS["flow_paper"] = {"running": False, "mode": ps["mode"], "cursor": None, "start": None, "speed": ps["speed"],
-                            "hash": None, "stopped": None}
+                            "hash": None, "stopped": None, "days": ps.get("days", 7)}
         SS.pop("flow_run_hash", None)
         st.rerun()
     if ps["hash"] and ps["hash"] != s.hash():
@@ -322,7 +398,8 @@ def step_paper(s, prod, cdf, cbadge, fund, demo, now):
     def live_panel():
         ps = _paper_state()
         if ps["cursor"] is None:
-            st.info("No run yet: press Start. Offline replay plays the last 7 days of cached prices at the chosen speed.")
+            st.info("No run yet: press Start. Offline replay plays the chosen number of days of cached prices at the chosen "
+                    "speed; Jump to end finishes it instantly.")
             return
         if ps["mode"] == "offline replay":
             if ps["running"]:
@@ -372,7 +449,7 @@ def step_paper(s, prod, cdf, cbadge, fund, demo, now):
 # ---------------------------------------------------------------- step 6
 def _drift_trades(demo):
     live = SS.get("flow_live_trades")
-    use_sim = demo or SS.get("flow_use_sim", True) or live is None or len(live) < C.MIN_TRADES
+    use_sim = demo or SS.get("flow_use_sim", False) or live is None or len(live) < C.MIN_TRADES
     if use_sim:
         return simdata.drift_scenario(SS["flow_pp"]), "SIMULATED"
     return live, "PAPER"
@@ -385,7 +462,7 @@ def step_drift(demo):
     live = SS.get("flow_live_trades")
     n_live = 0 if live is None else len(live)
     SS["flow_use_sim"] = st.toggle(f"Use the SIMULATED drift scenario (paper run has {n_live} trades; drift watch needs "
-                                   f"{C.MIN_TRADES})", value=SS.get("flow_use_sim", True) or n_live < C.MIN_TRADES,
+                                   f"{C.MIN_TRADES})", value=True if (demo or n_live < C.MIN_TRADES) else SS.get("flow_simtog", False),
                                    key="flow_simtog", disabled=demo or n_live < C.MIN_TRADES)
     trades, tb = _drift_trades(demo)
     states, w = drift.watch_series(trades, pp)

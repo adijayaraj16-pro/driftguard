@@ -15,8 +15,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "data" / "delta_trades"
-MONTHS = ROOT / "data" / "cache" / "hourly_months"
-OUT = ROOT / "data" / "cache" / "candles_1h_trade_data.csv"
+RES = {"1h": "h", "5m": "5min"}
 CHUNK = 2_000_000
 SCHEMA_VERSION = 1
 
@@ -30,12 +29,12 @@ def is_lfs_pointer(p: Path) -> bool:
         return False
 
 
-def month_candles(path: Path) -> pd.DataFrame:
+def month_candles(path: Path, freq="h") -> pd.DataFrame:
     parts = []
     with zipfile.ZipFile(path) as z, z.open(z.namelist()[0]) as fh:
         for df in pd.read_csv(fh, usecols=["price", "size", "timestamp"], chunksize=CHUNK):
             ts = pd.to_datetime(df["timestamp"], format="ISO8601", utc=True)
-            df = df.assign(t=ts.dt.floor("h"), ts=ts).sort_values("ts")
+            df = df.assign(t=ts.dt.floor(freq), ts=ts).sort_values("ts")
             g = df.groupby("t")
             parts.append(pd.DataFrame({"open": g["price"].first(), "high": g["price"].max(), "low": g["price"].min(),
                                        "close": g["price"].last(), "volume": g["size"].sum(),
@@ -50,7 +49,10 @@ def month_candles(path: Path) -> pd.DataFrame:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--redo", action="store_true")
+    ap.add_argument("--res", choices=list(RES), default="1h", help="candle size (default 1h; 5m also feeds 15m)")
     a = ap.parse_args()
+    MONTHS = ROOT / "data" / "cache" / ("hourly_months" if a.res == "1h" else f"months_{a.res}")
+    OUT = ROOT / "data" / "cache" / f"candles_{a.res}_trade_data.csv"
     MONTHS.mkdir(parents=True, exist_ok=True)
     zips = sorted(SRC.glob("*.csv.zip"))
     pointers = [z.name for z in zips if is_lfs_pointer(z)]
@@ -59,12 +61,12 @@ def main():
     for z in zips:
         if z.name in pointers:
             continue
-        out = MONTHS / z.name.replace(".csv.zip", ".1h.csv")
+        out = MONTHS / z.name.replace(".csv.zip", f".{a.res}.csv")
         if out.exists() and not a.redo:
             continue
         print("building", z.name, flush=True)
-        month_candles(z).to_csv(out, index=False)
-    frames = [pd.read_csv(f) for f in sorted(MONTHS.glob("*.1h.csv"))]
+        month_candles(z, RES[a.res]).to_csv(out, index=False)
+    frames = [pd.read_csv(f) for f in sorted(MONTHS.glob(f"*.{a.res}.csv"))]
     if not frames:
         print("no candles built"); return 1
     allc = pd.concat(frames).drop_duplicates("time").sort_values("time")

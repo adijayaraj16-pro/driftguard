@@ -247,3 +247,71 @@ def test_clean_spikes_fixes_isolated_prints_only():
     trend.loc[25:, ["open", "high", "low", "close"]] *= 0.85   # a real level shift is NOT a spike
     d2, _ = data.clean_spikes(trend)
     assert abs(d2.loc[30, "close"] - trend.loc[30, "close"]) < 1e-9
+
+
+def _fake_chain(monkeypatch, tmp_path):
+    monkeypatch.setattr(data.C, "CACHE", tmp_path)
+    rows = []
+    for k in (44000, 45000, 48000, 51000, 52000):
+        for ex in ("181226", "251226"):
+            for t in ("C", "P"):
+                rows.append({"symbol": f"{t}-BTC-{k}-{ex}", "mark_price": "500", "spot_price": "48000",
+                             "quotes": {"mark_iv": "0.6", "best_bid": "490", "best_ask": "510"}})
+    rows.append({"symbol": "garbage"})
+    monkeypatch.setattr(data, "_get", lambda host, path, params, session=None: rows)
+
+
+def test_option_chain_parses_and_picks_nearest(monkeypatch, tmp_path):
+    _fake_chain(monkeypatch, tmp_path)
+    now = pd.Timestamp("2026-12-12 12:00", tz="UTC")
+    ch = data.option_chain(now=now.timestamp())
+    assert ch.badge == "REAL" and len(ch.df) == 20                      # garbage row skipped
+    c = data.pick_option(ch.df, "call", 50900, 7, now)
+    assert c["symbol"] == "C-BTC-51000-181226"                         # 6 days beats 13 days for a 7-day target
+    p = data.pick_option(ch.df, "put", 45100, 12, now)
+    assert p["symbol"] == "P-BTC-45000-251226"
+
+
+def test_options_today_premium_and_shocks(monkeypatch, tmp_path):
+    _fake_chain(monkeypatch, tmp_path)
+    now = pd.Timestamp("2026-12-12 12:00", tz="UTC")
+    ch = data.option_chain(now=now.timestamp()).df
+    s = spec.preset("Short strangle (unhedged)")
+    r = stress.options_today(s, ch, now=now)
+    assert [l["side"] for l in r["legs"]] == ["sell", "sell"]
+    assert abs(r["premium"] - 2 * 500 * s.options.contracts * 0.001) < 1e-9   # two legs sold at mark 500
+    big = {x["move"]: x["pnl"] for x in r["shock"]}
+    assert big[0.2] < big[0.1] < 0 and big[-0.2] < big[-0.1] < 0          # short strangle loses more on bigger moves
+    s.options.max_loss_cap = 0.01
+    r2 = stress.options_today(s, ch, now=now)
+    assert min(x["pnl"] for x in r2["shock"]) >= -0.01 * s.account - 1e-9
+    assert stress.options_today(spec.preset("Beginner EMA trend"), ch) is None
+
+
+def test_iv_ratio_scales_option_vol():
+    h = data.simulated_candles(n=24 * 40, seed=5)
+    s = spec.preset("Short strangle (unhedged)")
+    w = stress.find_windows(h, n=1)
+    a = stress.replay(h, s, data.product_spec()[0], None, w, iv_ratio=1.0)[0]
+    b = stress.replay(h, s, data.product_spec()[0], None, w, iv_ratio=2.0)[0]
+    assert abs(b["options_vol"] - 2 * a["options_vol"]) < 1e-9 and b["options_premium"] > a["options_premium"]
+
+
+def test_stress_replays_on_native_timeframe_when_covered():
+    rng = np.random.default_rng(9)
+    n = 4 * 24 * 40                                          # 40 days of 15m candles
+    t = pd.date_range("2026-01-01", periods=n, freq="15min", tz="UTC")
+    close = 60000 * np.exp(np.cumsum(rng.normal(0, 0.004, n)))
+    open_ = np.r_[60000, close[:-1]]
+    m15 = pd.DataFrame({"time": t, "open": open_, "high": np.maximum(open_, close) * 1.001,
+                        "low": np.minimum(open_, close) * 0.999, "close": close, "volume": 1.0})
+    g = m15.set_index("time").resample("1h")
+    h1 = pd.DataFrame({"open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(),
+                       "close": g["close"].last(), "volume": g["volume"].sum()}).reset_index()
+    s = spec.preset("Beginner EMA trend"); s.timeframe = "15m"
+    w = stress.find_windows(h1, n=2)
+    prod = data.product_spec()[0]
+    rows = stress.replay(h1, s, prod, None, w, native=m15)
+    assert [r["resolution"] for r in rows] == ["15m", "15m"]
+    rows = stress.replay(h1, s, prod, None, w, native=m15[m15["time"] < w[0]["start"]])   # native misses the windows
+    assert [r["resolution"] for r in rows] == ["1h", "1h"]

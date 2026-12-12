@@ -226,30 +226,41 @@ def funding_history(days=90, symbol=C.SYMBOL, now=None, session=None):
         return None
 
 
-def trade_data_candles():
-    """Hourly candles aggregated from Delta Trade Data dumps (scripts/build_hourly_candles.py)."""
-    p = C.CACHE / "candles_1h_trade_data.csv"
-    if not p.exists():
+def trade_data_candles(res="1h"):
+    """Candles aggregated from Delta Trade Data dumps (scripts/build_hourly_candles.py --res 1h|5m).
+    15m is resampled from 5m. None if that file has not been built."""
+    base = "5m" if res in ("5m", "15m") else "1h"
+    p = C.CACHE / f"candles_{base}_trade_data.csv"
+    if res not in ("1h", "5m", "15m") or not p.exists():
         return None
     check_not_lfs(p)
     df = pd.read_csv(p)
     df["time"] = pd.to_datetime(df["time"], utc=True).astype("datetime64[ns, UTC]")
-    return Series(df, REAL, "Delta Trade Data dumps, aggregated to 1h (scripts/build_hourly_candles.py)")
+    if res == "15m":
+        g = df.set_index("time").resample("15min")
+        df = pd.DataFrame({"open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(),
+                           "close": g["close"].last(), "volume": g["volume"].sum()}).dropna(subset=["close"]).reset_index()
+    return Series(df, REAL, f"Delta Trade Data dumps, aggregated to {res} (scripts/build_hourly_candles.py)")
 
 
-def history_for_stress(now=None):
-    """Longest real hourly history available: Trade Data candles, extended with API/cached candles."""
+STRESS_API_DAYS = {"1h": 900, "15m": 60, "5m": 30}
+
+
+def history_for_stress(now=None, res="1h"):
+    """Longest real history available at `res`: Trade Data candles, extended with API/cached candles."""
     parts, src = [], []
     td = None
     try:
-        td = trade_data_candles()
+        td = trade_data_candles(res)
     except LFSPointerError as e:
         src.append(str(e))
+    if td is None and res != "1h":
+        return None
     if td is not None:
         parts.append(td.df[["time", "open", "high", "low", "close", "volume"]])
         src.append(td.source)
     try:
-        api = candles("1h", days=900, now=now, max_age_s=6 * 3600)
+        api = candles(res, days=STRESS_API_DAYS.get(res, 30), now=now, max_age_s=6 * 3600)
         parts.append(api.df)
         src.append(api.source + (" (" + "; ".join(api.notes) + ")" if api.notes else ""))
     except Exception as e:  # noqa: BLE001
@@ -314,3 +325,52 @@ def clean_spikes(df: pd.DataFrame, thresh=0.05):
     l = np.where(bad_l, np.minimum(body_lo, nl), np.minimum(l, c))
     d["close"], d["high"], d["low"] = c, h, l
     return d, int(bad_c.sum() + bad_h.sum() + bad_l.sum())
+
+
+FUNDING_DAYS = 1000   # Delta's FUNDING:BTCUSD history reaches back to Mar 2024, covering every stress window
+
+
+def option_chain(underlying="BTC", session=None, now=None):
+    """Live BTC option chain (GET /v2/tickers, public). Columns: symbol, kind, strike, expiry (UTC 12:00),
+    mark_price, mark_iv, bid, ask, spot. REAL when fetched, cached for offline use."""
+    now = int(now or time.time())
+
+    def fetch():
+        res = _get(C.PUBLIC_HOST, "/v2/tickers", {"contract_types": "call_options,put_options",
+                                                    "underlying_asset_symbols": underlying}, session=session)
+        rows = []
+        for x in res:
+            try:
+                p = x["symbol"].split("-")          # C-BTC-93000-290127
+                q = x.get("quotes") or {}
+                rows.append({"time": now, "symbol": x["symbol"], "kind": "call" if p[0] == "C" else "put",
+                             "strike": float(p[2]),
+                             "expiry": pd.Timestamp(f"20{p[3][4:6]}-{p[3][2:4]}-{p[3][0:2]} 12:00", tz="UTC"),
+                             "mark_price": float(x["mark_price"]), "mark_iv": float(q.get("mark_iv") or x.get("mark_vol") or 0),
+                             "bid": float(q.get("best_bid") or 0), "ask": float(q.get("best_ask") or 0),
+                             "spot": float(x.get("spot_price") or 0)})
+            except (KeyError, ValueError, IndexError, TypeError):
+                continue
+        df = pd.DataFrame(rows)
+        df["expiry"] = df["expiry"].astype(str)
+        return df, f"{C.PUBLIC_HOST}/v2/tickers?contract_types=call_options,put_options&underlying_asset_symbols={underlying}"
+    try:
+        s = cached_or_fetch(f"options_{underlying}", fetch, max_age_s=600, now=now)
+    except Exception:  # noqa: BLE001
+        return None
+    s.df["expiry"] = pd.to_datetime(s.df["expiry"], utc=True)
+    return s
+
+
+def pick_option(chain: pd.DataFrame, kind: str, strike: float, expiry_days: float, now=None):
+    """Listed contract closest to the wanted expiry, then to the wanted strike. Returns a row dict or None."""
+    if chain is None or len(chain) == 0:
+        return None
+    now = pd.Timestamp(now or time.time(), unit="s", tz="UTC") if not isinstance(now, pd.Timestamp) else now
+    c = chain[(chain["kind"] == kind) & (chain["expiry"] > now) & (chain["mark_iv"] > 0)].copy()
+    if c.empty:
+        return None
+    c["dte"] = (c["expiry"] - now).dt.total_seconds() / 86400
+    best_exp = c.loc[(c["dte"] - expiry_days).abs().idxmin(), "expiry"]
+    c = c[c["expiry"] == best_exp]
+    return c.loc[(c["strike"] - strike).abs().idxmin()].to_dict()

@@ -56,16 +56,24 @@ START_DEMO_OFFLINE.bat    (no internet: cached data only)
   timeout and template fallback are enforced (`dashboard/dg/llm.py`).
 
 ## Tests
-`cd dashboard` then `..\.venv\Scripts\python.exe -m pytest -q` → 96 tests, including: attribution sums exactly, no
+`cd dashboard` then `..\.venv\Scripts\python.exe -m pytest -q` → 101 tests, including: attribution sums exactly, no
 look-ahead, Strength Score bounds, drift ignores normal streaks, liquidation maths, each pre-flight rule, LLM guardrails,
 candle paging, LFS pointer detection, **no order-placement code**, offline imports, full offline flow demo.
 
+## What is real
+- **Funding:** Delta's FUNDING:BTCUSD history back to Mar 2024 (REAL), charged every 8 h, in the paper run and every stress window.
+- **Options today:** step 2 prices your legs on Delta's live option chain (`/v2/tickers`): real listed contracts,
+  mark prices and mark IV (REAL); shock P&L re-priced at each leg's own IV (ESTIMATE).
+- **Your own timeframe:** the stress test replays 5m/15m strategies on 5m/15m candles built from Trade Data
+  (`scripts/build_hourly_candles.py --res 5m`), 4h on 4h candles; each row says which candles it used.
+- **Drift on your own trades:** step 5 can replay up to ~87 days of cached prices instantly (Jump to end); with 20+ PAPER
+  trades, step 6 watches those instead of the SIMULATED scenario.
+
 ## Known limitations
-- Option prices are SIMULATED (Black-Scholes at realised vol); Delta's option-chain endpoint is not used yet.
-- API funding history covers the last 90 days; older stress windows use the latest cached rate (ESTIMATE).
-  The funding value is interpreted as percent per 8 h (see DECISIONS.md, unverified).
-- Stress tests run on 1h candles even if the strategy uses 5m/15m.
-- A short live paper run on 1h candles produces few trades, so step 6 uses a labelled SIMULATED drift scenario.
+- Options in the stress test are SIMULATED: Delta does not publish prices of expired options here, so each window uses
+  BTC's realised vol before the window × today's implied/realised ratio from Delta's chain (ESTIMATE).
+- The funding value is interpreted as percent per 8 h (see DECISIONS.md, unverified).
+- The flow demo uses a labelled SIMULATED drift scenario in step 6 so it is the same every time.
 - Trade Data has ~958 missing hours (filled from the API where it overlaps); isolated bad prints are cleaned.
 
 See `DECISIONS.md` (assumptions), `REPO_AUDIT.md`, `PROGRESS.md`, `pitch/` (deck, script, briefing).

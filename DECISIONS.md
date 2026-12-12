@@ -17,8 +17,12 @@
   **percent** per funding interval; interval = `product_specs.rate_exchange_interval` (28800 s = 8 h). Mean seen ≈ 0.005.
 - `/v2/products/BTCUSD`: contract_value 0.001, taker 0.05%, maker 0.02%, initial_margin "0.5", maintenance_margin "0.25".
   **Assumption:** margins are in percent, so max leverage = 1/0.5% = 200x (matches default_leverage 200).
-- Option chain (`/v2/tickers?contract_types=call_options,put_options`) exists in the docs but was **not used**; option prices
-  in the stress test are SIMULATED (Black-Scholes at recent realised volatility).
+- Option chain: `/v2/tickers?contract_types=call_options,put_options&underlying_asset_symbols=BTC` (public, verified live:
+  740 contracts, 8 expiries, `quotes.mark_iv` as a fraction, symbols `C-BTC-<strike>-<DDMMYY>`). **Assumption:** expiry
+  time 12:00 UTC. Legs are matched to the listed contract nearest the wanted expiry, then strike.
+- Stress-test options: no history for expired contracts, so vol = realised vol before the window × (today's ATM IV /
+  14-day realised vol), clipped to 0.5-3.
+- Funding history: FUNDING:BTCUSD candles go back to 18 Mar 2024 (23,928 hourly points, median 0.01 = 0.01% per 8 h).
 
 ## Modelling
 - Signals on closed candles; fill at the next candle's open ± 0.02%/side slippage (ESTIMATE). Taker fee on both sides.
@@ -29,7 +33,9 @@
 - Trade Data dumps contain isolated bad prints (e.g. one 76,839 close on 24 Apr 2025 when BTC was ~93k). Delta liquidates on
   mark price, so `data.clean_spikes` repairs isolated prints (> 5% from both neighbours); real moves are kept (tested).
 - Stress windows: 5-day non-overlapping windows with the biggest intrawindow drop or rally, scanned daily, after 10 days of
-  warm-up. No named events are hard-coded. Stress replays run on 1h candles whatever the chosen timeframe.
+  warm-up. No named events are hard-coded. Windows are found on 1h candles; each
+  window is replayed on the strategy's own timeframe when those candles cover it (5m Trade Data candles; 15m and 4h resampled),
+  else on 1h (the table says which).
 - Strength Score weights (40/30/30) and caps (30% drawdown) are heuristic.
 - Drift: min 20 trades; window 10; streak counts if P(≥L losses in a row) < 0.05 (exact DP); CUSUM k=0.5, h=4;
   WATCH after 2 evaluations with evidence; ALERT at evidence strength ≥ 3; HEALTHY after 3 clean evaluations.

@@ -12,7 +12,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from dg import allocation, coach, demo, demo_view, effects, news, paper, audit, drift, explain, fillcheck, market, regime, sample_data, store, trades
+from dg import alerts, allocation, coach, demo, demo_view, effects, news, paper, audit, drift, explain, fillcheck, market, regime, sample_data, store, trades
 from dg.delta_client import TESTNET_BASE, offline, DeltaClient, DeltaError, load_credentials
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -90,6 +90,37 @@ with st.sidebar:
                     except DeltaError as _e:
                         st.error(f"Saved, but Delta said: {_e}. A new key needs ~5 min to activate; "
                                  "also check the IP whitelist.")
+    TG_PATH = os.path.join(HERE, ".streamlit", "telegram.json")
+    tg_token, tg_chat = alerts.load(TG_PATH)
+    with st.expander("📱 Phone alerts (Telegram)", expanded=False):
+        st.caption("DriftGuard sends you a Telegram message when strategy health changes. Messages only: it never trades.")
+        if not tg_token:
+            st.markdown("1. In Telegram, open **@BotFather**, send `/newbot`, pick any name.\n"
+                        "2. Copy the token it gives you and paste it here.\n"
+                        "3. Open your new bot in Telegram and press **Start** (send it 'hi').")
+        with st.form("tgform", clear_on_submit=True):
+            in_tok = st.text_input("Bot token", type="password", placeholder="saved" if tg_token else "123456:ABC…")
+            if st.form_submit_button("Save & connect"):
+                tok = (in_tok or "").strip() or tg_token
+                try:
+                    cid = alerts.find_chat_id(tok)
+                    if not cid:
+                        st.error("Token saved check failed: open your bot in Telegram, press Start / send 'hi', then try again.")
+                    else:
+                        alerts.save(TG_PATH, tok, cid)
+                        tg_token, tg_chat = tok, cid
+                        alerts.send(tok, cid, "✅ DriftGuard is connected. You'll get strategy health alerts here.")
+                        st.success("Connected: check your Telegram.")
+                except Exception as _e:  # noqa: BLE001
+                    st.error(f"Could not reach Telegram: {type(_e).__name__}. Check the token and internet.")
+        tg_on = st.toggle("Send alerts on health changes", value=bool(tg_token and tg_chat), key="dg_tg_on",
+                          disabled=not (tg_token and tg_chat))
+        if tg_token and tg_chat and st.button("Send test alert", key="dg_tg_test"):
+            try:
+                alerts.send(tg_token, tg_chat, "🔔 DriftGuard test alert. If you see this, phone alerts work.")
+                st.success("Sent.")
+            except Exception as _e:  # noqa: BLE001
+                st.error(str(_e)[:200])
     beginner = st.toggle("🎓 Beginner mode (explain everything)", value=True, key="dg_beginner",
                          help="Adds a plain-English note next to the important numbers.")
     effects_on = st.toggle("✨ Effects on/off", value=True, key="dg_effects",
@@ -442,6 +473,14 @@ def health_card():
         st.session_state["dg_replay_pt"] = nxt
     pt = replay_pt = st.session_state.get("dg_replay_pt", first)
     info = effects.replay_point(steps, replay_pt)
+    _sig = (stream, replay_pt, info["state"])
+    if (info["state_changed"] or info["allocation_change"]) and tg_on and st.session_state.get("dg_tg_last") != _sig:
+        st.session_state["dg_tg_last"] = _sig
+        try:
+            alerts.send(tg_token, tg_chat, alerts.health_message(info, replay_pt, label))
+            st.toast("📱 Telegram alert sent")
+        except Exception as _e:  # noqa: BLE001 - alerts must never break the dashboard
+            st.toast(f"Telegram alert failed: {type(_e).__name__}")
     with st.container(key="dg_health_card"):
         effects.fx("bg", key="dgfx_bg", effects_on=effects_on, offline=offline_mode, cfg=fx_cfg, height=10,
                    state=info["state"], color=info["color"], level=info["level"], allocation=info["allocation"],

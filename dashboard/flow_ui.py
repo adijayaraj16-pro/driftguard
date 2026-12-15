@@ -2,13 +2,14 @@
 The 8-step DriftGuard flow (Streamlit UI only; all logic lives in dg/).
 Build -> Dial feedback -> Passport -> Crash stress test -> Live paper run -> Drift watch -> Explain why -> Advice
 """
+import json
 import time
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from dg import advice, attribution, config as C, data, drift, feedback, llm, paper, passport, simdata, spec, stress
+from dg import advice, orders, attribution, config as C, data, drift, feedback, llm, paper, passport, simdata, spec, stress
 from dg.labels import BANNER, GLOSSARY, STRESS_NOTE, badge_html
 
 STEPS = ["1 Build", "2 Dial feedback", "3 Passport", "4 Crash test", "5 Live paper run", "6 Drift watch",
@@ -256,8 +257,11 @@ def step_passport(s, prod, cdf, cbadge, fund, hist, now, demo=False):
         with st.spinner("Running the baseline on real prices…"):
             pp, _ = passport.build(s, prod, cdf, fund, hist, now=now, data_badge=cbadge)
             path = passport.save(pp)
+            had = SS.get("flow_pp") is not None
             SS["flow_pp"], SS["flow_baseline"] = pp, pp["baseline"]
-            st.success(f"Saved {path.name}")
+            SS["flow_saved_msg"] = f"Saved {path.name}"
+    if SS.get("flow_saved_msg"):
+        st.success(SS["flow_saved_msg"])
     pp = SS.get("flow_pp")
     if not pp:
         st.info("No Passport yet: click Create Passport.")
@@ -441,6 +445,7 @@ def step_paper(s, prod, cdf, cbadge, fund, demo, now):
             ps["running"] = False
             ps["stopped"] = "Paper position liquidated: run stopped." if r.liquidated else "Paper account wiped out: run stopped."
         SS["flow_live_trades"] = r.trades
+        SS["flow_paper_open"] = r.open_position
         eq = r.equity
         md(f"Prices {B(src_badge)} · trades {B('PAPER')} · {upd}")
         if ps["stopped"]:
@@ -490,7 +495,9 @@ def step_drift(demo):
                                    key="flow_simtog", disabled=demo or n_live < C.MIN_TRADES)
     trades, tb = _drift_trades(demo)
     states, w = drift.watch_series(trades, pp)
+    first = SS.get("flow_drift") is None
     SS["flow_drift"] = {"trades": trades, "badge": tb, "states": states, "state": states["state"].iloc[-1] if len(states) else "NOT ENOUGH DATA"}
+
     cur = SS["flow_drift"]["state"]
     md(f"Trades {B(tb)}" + (" · generated to match the Passport, then drift (seeded, repeatable)" if tb == "SIMULATED" else ""))
     md(f"<div style='display:inline-block;padding:8px 18px;border-radius:10px;border:2px solid {COL[cur]};"
@@ -575,9 +582,104 @@ def step_explain():
 
 
 # ---------------------------------------------------------------- step 8
-def step_advice():
-    st.subheader("8 · Advice: you decide")
-    st.caption("A size suggestion and a log of your choice. Nothing is executed. DriftGuard never places orders.")
+def _demo_account_positions():
+    """Open BTCUSD position on the trader's Delta Demo account (read-only, signed GET). None if no key/offline."""
+    try:
+        from dg.delta_client import TESTNET_BASE, DeltaClient, load_credentials
+        try:
+            sec = st.secrets
+        except Exception:  # noqa: BLE001
+            sec = None
+        k, sct, _ = load_credentials(sec)
+        if not k or _off():
+            return None, "no Delta API key loaded" if not k else "offline"
+        for p in DeltaClient(TESTNET_BASE, k, sct).positions():
+            if p.get("product_symbol") == "BTCUSD" and float(p.get("size") or 0) != 0:
+                n = float(p["size"])
+                return {"side": "long" if n > 0 else "short", "contracts": int(abs(n)),
+                        "price": float(p.get("entry_price") or 0), "leverage": 10.0}, "Delta Demo account"
+        return None, "no open BTCUSD position on the Delta Demo account"
+    except Exception as e:  # noqa: BLE001
+        return None, f"could not read the Delta Demo account ({type(e).__name__})"
+
+
+def show_ticket(t, label):
+    st.markdown(f"**{label}** · `{t['verb'].upper()} {t['endpoint']}` · ready to send through Delta's API")
+    if t.get("why"):
+        st.caption(t["why"])
+    st.code(json.dumps(t["body"], indent=2), language="json")
+
+
+def step_guard(s, prod, cdf, cbadge, state):
+    st.markdown("### Position guard: resize, hedge or block")
+    st.caption("Change the position, the risk limit or the horizon: the risk estimate and the decision update live. "
+               "Orders are prepared for Delta's order API; DriftGuard leaves the final click to the trader.")
+    price = float(cdf["close"].iloc[-1])
+    live_pos, live_src = _demo_account_positions()
+    paper_pos = None
+    op = (SS.get("flow_paper_open") or None)
+    if op:
+        paper_pos = {"side": op["side"], "contracts": int(op["contracts"]), "price": float(op["entry"]), "leverage": s.leverage}
+    sources = ["Enter a position"] + (["Paper run open position"] if paper_pos else []) + (["My Delta Demo account"] if live_pos else [])
+    a, b = st.columns([1, 2])
+    src = a.radio("Position", sources, key="guard_src")
+    b.caption(f"Delta Demo account: {live_src}. Price now {price:,.1f} ({cbadge}).")
+    base = live_pos if src == "My Delta Demo account" else paper_pos if src == "Paper run open position" else \
+        {"side": "long", "contracts": max(1, int(round(s.notional / (prod["contract_value"] * price)))), "price": price,
+         "leverage": float(s.leverage)}
+    c1, c2, c3, c4 = st.columns(4)
+    side = c1.selectbox("Side", ["long", "short"], index=["long", "short"].index(base["side"]), key=f"guard_side_{src}")
+    n = int(c2.number_input("Contracts (0.001 BTC each)", 1, 10_000_000, int(base["contracts"]), key=f"guard_n_{src}"))
+    lev = c3.number_input("Leverage", 1.0, float(prod["max_leverage"]), float(min(base["leverage"], prod["max_leverage"])),
+                          1.0, key=f"guard_lev_{src}")
+    acct = c4.number_input("Account (USD)", 100.0, 1e8, float(s.account), 100.0, key="guard_acct")
+    c1, c2, c3, c4 = st.columns(4)
+    lim = c1.number_input("Risk limit (% of account)", 0.1, 100.0, 2.0, 0.5, key="guard_lim") / 100
+    hz = int(c2.select_slider("Horizon (hours)", [1, 4, 8, 12, 24, 48], value=12, key="guard_hz"))
+    conf = c3.select_slider("Confidence", [0.95, 0.99], value=0.99, key="guard_conf")
+    st_over = c4.selectbox("Drift state", ["from step 6", "HEALTHY", "WATCH", "ALERT"], key="guard_state")
+    dstate = state if st_over == "from step 6" else st_over
+    pos = {"side": side, "contracts": n, "price": float(base["price"] or price), "leverage": lev}
+    g = orders.guard(pos, prod, cdf, acct, lim, dstate, _chain(_off())[0], hz, conf)
+    r = g["risk"]
+    col = {"OK": "#22c55e", "RESIZE": "#f59e0b"}[g["action"]]
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Position size", f"{r['notional']:,.0f} USD")
+    m2.metric(f"Est. {conf:.0%} loss in {hz} h", f"{r['loss']:,.0f} USD", f"limit {g['limit']:,.0f}", delta_color="off")
+    m3.metric("Move used", f"{r['move']:.2%}", help=f"{orders.Z[conf]} x hourly vol {r['vol_h']:.3%} x sqrt({hz})")
+    m4.metric("Liquidation distance", f"{r['liq_distance']:.1%}")
+    md(f"{B('ESTIMATE')} risk from BTC's realised volatility ({B(cbadge)} candles) · drift state <b>{dstate}</b>")
+    md(f"<div style='border:2px solid {col};border-radius:10px;padding:10px 14px;margin:8px 0'>"
+       f"<b style='color:{col};font-size:1.2rem'>Decision: {g['action']}</b>"
+       + ("" if g["action"] == "OK" else f" · keep {g['keep']} of {n} contracts") + "<br>"
+       + "<br>".join(f"• {x}" for x in g["reasons"]) + "</div>")
+    if g["risk_after"]:
+        st.caption(f"After the cut: estimated loss {g['risk_after']['loss']:,.0f} USD (limit {g['limit']:,.0f}).")
+    for t in g["tickets"]:
+        show_ticket(t, "Resize order")
+    if g["hedge"]:
+        h = g["hedge"]
+        show_ticket(h["ticket"], f"Hedge alternative: {h['symbol']} (REAL contract, mark {h['mark']:,.1f}, IV {h['iv']:.0%}, "
+                                 f"cost about {h['cost']:,.0f} USD)")
+    st.markdown("### Pre-trade gate: try a new order")
+    st.caption("Type the order a trader is about to send. DriftGuard answers ALLOW, RESIZE or BLOCK before it goes out.")
+    c1, c2, c3 = st.columns(3)
+    oside = c1.selectbox("New order side", ["buy", "sell"], key="gate_side")
+    on = int(c2.number_input("New order contracts", 1, 10_000_000, max(1, n // 2), key="gate_n"))
+    olev = c3.number_input("New order leverage", 1.0, float(prod["max_leverage"]), float(lev), 1.0, key="gate_lev")
+    gt = orders.gate({"side": oside, "contracts": on, "price": price, "leverage": olev}, pos, prod, cdf, acct, lim, dstate,
+                     horizon_h=hz, conf=conf)
+    gc = {"ALLOW": "#22c55e", "RESIZE": "#f59e0b", "BLOCK": "#ef4444"}[gt["decision"]]
+    md(f"<div style='border:2px solid {gc};border-radius:10px;padding:10px 14px;margin:8px 0'>"
+       f"<b style='color:{gc};font-size:1.2rem'>{gt['decision']}</b> · {gt['size']} contracts<br>{gt['reason']}</div>")
+    if gt["ticket"]:
+        show_ticket(gt["ticket"], "Order as DriftGuard would let it go out")
+    SS["guard_last"] = {"action": g["action"], "keep": g["keep"], "n": n, "gate": gt["decision"]}
+
+
+def step_advice(s=None, prod=None, cdf=None, cbadge=None):
+    st.subheader("8 · Advice and action")
+    st.caption("A size decision, order tickets ready for Delta's API, and a pre-trade gate. The trader sends the order.")
     dd, pp = SS["flow_drift"], SS["flow_pp"]
     state = dd["state"]
     ok, why_txt = advice.shadow_recovered(dd["trades"], pp)
@@ -604,6 +706,9 @@ def step_advice():
     if log:
         st.markdown("**Choice log** (recorded only; nothing was executed)")
         st.dataframe(pd.DataFrame(log).iloc[::-1], hide_index=True, width="stretch")
+    if s is not None:
+        st.divider()
+        step_guard(s, prod, cdf, cbadge, state)
 
 
 # ---------------------------------------------------------------- page
@@ -637,7 +742,8 @@ def render(demo=False):
     if demo:
         st.info("🧭 Flow demo: a preset strategy, cached real prices and a SIMULATED drift scenario. No network needed. "
                 "Use **Skip to next ▶** to walk through all 8 steps.")
-    step = stepper(ready)
+    nav_box = st.container()          # stepper is drawn after the step runs, so it reflects what the step just did
+    step = SS.setdefault("flow_step", 1)
     chip(cnotes)
     if step == 1:
         s = step_build(prod, demo)
@@ -654,7 +760,9 @@ def render(demo=False):
     elif step == 7:
         step_explain()
     elif step == 8:
-        step_advice()
+        step_advice(s, prod, cdf, cbadge)
+    with nav_box:
+        stepper(ready)
     st.divider()
     nav(step, ready, "Skip to next ▶" if demo else "Next ▶")
     with st.expander("Glossary"):

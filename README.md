@@ -1,5 +1,7 @@
 # DriftGuard
 
+> **Round 2 (prototype):** read [ROUND2_README.md](ROUND2_README.md) (2-page submission README) and [DEPLOY.md](DEPLOY.md) (live link).
+
 Delta Exchange × Techfest (IIT Bombay) Algo Trading Innovation Challenge.
 
 **DriftGuard senses when a trading strategy stops matching the market, explains why in plain words, and tells the
@@ -56,7 +58,7 @@ START_DEMO_OFFLINE.bat    (no internet: cached data only)
   timeout and template fallback are enforced (`dashboard/dg/llm.py`).
 
 ## Tests
-`cd dashboard` then `..\.venv\Scripts\python.exe -m pytest -q` → 101 tests, including: attribution sums exactly, no
+`cd dashboard` then `..\.venv\Scripts\python.exe -m pytest -q` → 105 tests, including: attribution sums exactly, no
 look-ahead, Strength Score bounds, drift ignores normal streaks, liquidation maths, each pre-flight rule, LLM guardrails,
 candle paging, LFS pointer detection, **no order-placement code**, offline imports, full offline flow demo.
 

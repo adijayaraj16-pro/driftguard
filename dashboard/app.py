@@ -26,7 +26,8 @@ AUDIT_PATH = os.path.join(DATA, "allocation_audit.jsonl")
 ROOT = os.path.dirname(HERE)
 SYMBOL = "BTCUSD"
 
-_ORIG_OFFLINE = os.environ.get("DG_OFFLINE", "").strip() in ("1", "true", "yes")
+os.environ.setdefault("DG_OFFLINE_BASE", os.environ.get("DG_OFFLINE", ""))   # value at server start, kept once
+_ORIG_OFFLINE = os.environ["DG_OFFLINE_BASE"].strip() in ("1", "true", "yes")
 st.set_page_config(page_title="DriftGuard · Delta Demo", page_icon="🛡️", layout="wide")
 st.markdown("""<style>
 .st-key-dg_health_card{position:relative;border:1px solid #1f2a44;border-radius:14px;padding:16px 18px;overflow:hidden;background:#0b1220}
@@ -250,8 +251,8 @@ if demo_on:
                      cv, get_hourly(), regime.hmm_latest(ROOT), (int(recent_n), int(baseline_n), float(drop)), EXAMPLE_PATH)
     st.stop()
 
-tab_f, tab_j, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = st.tabs(
-    ["🧭 8-step flow", "🧪 Judge tests", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
+tab_f, tab_v, tab_j, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = st.tabs(
+    ["🧭 8-step flow", "💰 Value for Delta", "🧪 Judge tests", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
      "🧭 Regime Matcher", "🔍 Loss Explainer", "⚖️ Paper allocation"])
 
 # ---------------------------------------------------------------- market
@@ -956,3 +957,7 @@ with tab_f:
 with tab_j:
     import judge_tests
     judge_tests.render()
+
+with tab_v:
+    import value_ui
+    value_ui.render()

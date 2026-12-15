@@ -198,7 +198,8 @@ def top(pg):
 def nav(pg, n):
     top(pg)
     click(pg, pg.locator("[data-testid=stTab]").first, 0.5) if pg.locator("[data-testid=stTab]").count() else None
-    click(pg, btn(pg, f"{n} "), 1.5)
+    import re
+    click(pg, pg.locator("[data-testid=stMain] button").filter(has_text=re.compile(rf"^\W*{n} [A-Z]")).first, 1.5)
 
 
 # ------------------------------------------------------------------ scenes

@@ -315,3 +315,53 @@ def test_stress_replays_on_native_timeframe_when_covered():
     assert [r["resolution"] for r in rows] == ["15m", "15m"]
     rows = stress.replay(h1, s, prod, None, w, native=m15[m15["time"] < w[0]["start"]])   # native misses the windows
     assert [r["resolution"] for r in rows] == ["1h", "1h"]
+
+
+# ---- order actions (resize / hedge / block), tickets only, never sent
+from dg import orders  # noqa: E402
+
+
+def _pos(n=1000, lev=10.0, side="long", price=60000.0):
+    return {"side": side, "contracts": n, "price": price, "leverage": lev}
+
+
+def test_guard_resizes_only_when_risk_exceeds_limit():
+    c, p = candles(), PRODUCT
+    small = orders.guard(_pos(10), p, c, 10000, 0.02)
+    assert small["action"] == "OK" and not small["tickets"]
+    big = orders.guard(_pos(5000), p, c, 10000, 0.02)
+    assert big["action"] == "RESIZE" and 0 <= big["keep"] < 5000
+    t = big["tickets"][0]["body"]
+    assert t["side"] == "sell" and t["reduce_only"] and t["size"] == 5000 - big["keep"]
+    assert big["risk_after"] is None or big["risk_after"]["loss"] <= big["limit"] * 1.0001
+    looser = orders.guard(_pos(5000), p, c, 10000, 0.10)                    # higher limit -> keeps more
+    assert looser["keep"] >= big["keep"]
+    alert = orders.guard(_pos(10), p, c, 10000, 0.02, drift_state="ALERT")  # drift ladder applies even if risk is fine
+    assert alert["action"] == "RESIZE" and alert["keep"] == int(10 * 0.4)
+
+
+def test_gate_allow_resize_block():
+    c, p = candles(), PRODUCT
+    o = {"side": "buy", "contracts": 10, "price": 60000.0, "leverage": 5.0}
+    assert orders.gate(o, None, p, c, 10000, 0.02)["decision"] == "ALLOW"
+    big = orders.gate(dict(o, contracts=100000), None, p, c, 10000, 0.02)
+    assert big["decision"] == "RESIZE" and 0 < big["size"] < 100000 and big["ticket"]["body"]["size"] == big["size"]
+    assert orders.gate(o, None, p, c, 10000, 0.02, drift_state="ALERT")["decision"] == "BLOCK"
+    reduce = orders.gate(dict(o, side="sell"), _pos(50), p, c, 10000, 0.02, drift_state="ALERT")
+    assert reduce["decision"] == "ALLOW" and reduce["ticket"]["body"]["reduce_only"]
+    assert orders.gate(o, None, p, c, 10000, 0.02, daily_loss=400, max_daily_loss_pct=0.03)["decision"] == "BLOCK"
+
+
+def test_orders_module_never_sends():
+    src = (Path(__file__).resolve().parents[1] / "dg" / "orders.py").read_text(encoding="utf-8")
+    assert "import requests" not in src and "requests." not in src and "session" not in src.lower()
+
+
+def test_value_for_delta_economics():
+    from dg import value
+    cm = {"bad_weeks_per_year": 1.5, "p_raw": 0.5, "p_man": 0.0, "keep_share": 0.5}
+    e = value.economics(cm, 1000, 100000, 0.7, 0.0005)
+    assert e["churn_man"] == 0 and 0 < e["churn_raw"] < 1 and e["traders_kept"] > 0
+    assert abs(e["revenue_raw"] - 1000 * (1 - e["churn_raw"] / 2) * 1.2e6 * 0.0005) < 1e-6
+    same = value.economics(dict(cm, p_man=0.5, keep_share=1.0), 1000, 100000, 0.7)
+    assert abs(same["revenue_gain"]) < 1e-6                               # no guard effect -> no change

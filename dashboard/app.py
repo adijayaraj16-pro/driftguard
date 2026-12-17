@@ -166,13 +166,6 @@ with st.sidebar:
 
 offline_mode = offline()
 fx_cfg = effects.load_config()
-st.markdown(
-    '<header class="dg-header"><div><h1>Drift<span>Guard</span></h1>'
-    '<p>Strategy health and execution monitoring</p></div>'
-    '<span class="dg-market">BTCUSD · Delta Demo</span></header>',
-    unsafe_allow_html=True,
-)
-st.caption("Record a signal → place the trade manually in Delta Demo → match its fills → slippage → strategy health")
 
 
 # ---------------------------------------------------------------- data
@@ -236,6 +229,25 @@ def get_account(key_present):
 
 
 md = get_market()
+market_source, market_tone = {
+    "testnet": ("Delta Demo market data", "real"),
+    "public": ("Delta public market data", "real"),
+    "cached": ("Cached market data", "cached"),
+    "synthetic": ("Simulated market data", "sim"),
+}[md.origin]
+last_close = float(md.df["close"].iloc[-1])
+st.markdown(
+    '<header class="dg-header"><div class="dg-header-copy">'
+    '<p class="dg-market">BTCUSD perpetual · Delta Demo</p>'
+    '<h1>Drift<span>Guard</span></h1>'
+    '<p class="dg-header-description">Monitor strategy drift, check fills, and review risk decisions.</p>'
+    '</div><div class="dg-market-summary">'
+    '<p>Last sampled close</p>'
+    f'<strong>${last_close:,.2f}</strong>'
+    f'<span class="dg-badge {market_tone}">{market_source}</span>'
+    '</div></header>',
+    unsafe_allow_html=True,
+)
 cv, cv_note = get_contract_value()
 acct = get_account(bool(API_KEY))
 real_fills_ok = acct["fills"] is not None
@@ -277,24 +289,35 @@ if demo_on:
                      cv, get_hourly(), regime.hmm_latest(ROOT), (int(recent_n), int(baseline_n), float(drop)), EXAMPLE_PATH)
     st.stop()
 
-tab_f, tab_v, tab_j, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = st.tabs(
-    ["🟢 Live journey (8 steps)", "💰 Value for Delta", "🧪 Judge tests", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
-     "🧭 Regime Matcher", "🔍 Loss Explainer", "⚖️ Paper allocation"])
+with st.container(key="dg_workspace"):
+    tab_f, tab_m, tab_h, tab_s, tab_p, tab_x, tab_r, tab_a, tab_v, tab_o, tab_l, tab_j = st.tabs(
+        ["Live journey (8 steps)", "Market", "Strategy health", "Signals & Fill Check", "Paper allocation",
+         "Loss Explainer", "Regime Matcher", "Demo account", "Value for Delta",
+         "Start here", "Learn & practise", "Judge tests"])
 
 # ---------------------------------------------------------------- market
 with tab_m:
+    st.subheader("BTCUSD market")
     badge(md.label, {"testnet": "real", "public": "real", "cached": "cached", "synthetic": "sim"}[md.origin])
-    fig = go.Figure(go.Scatter(x=md.df["time"], y=md.df["close"], mode="lines", line=dict(color="#ff812f", width=1.8),
-                               name="close"))
-    fig.update_layout(template="plotly_dark", height=430, margin=dict(l=10, r=10, t=30, b=10),
-                      paper_bgcolor="#17191f", plot_bgcolor="#17191f",
-                      title=f"{SYMBOL} perpetual · 5-minute close" + (" · SYNTHETIC" if md.origin == "synthetic" else ""))
-    st.plotly_chart(fig, width="stretch")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Last close", f"{md.df['close'].iloc[-1]:,.1f}")
-    c2.metric("24h change", f"{(md.df['close'].iloc[-1] / md.df['close'].iloc[0] - 1) * 100:+.2f}%")
-    c3.metric("Candles", len(md.df))
-    c4.metric("Contract size", f"{cv} BTC" if cv else "unverified")
+    with st.container(key="dg_market_metrics"):
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Last close", f"${last_close:,.2f}")
+        c2.metric("Period change", f"{(last_close / md.df['close'].iloc[0] - 1) * 100:+.2f}%")
+        c3.metric("Candles", len(md.df))
+        c4.metric("Contract size", f"{cv} BTC" if cv else "Unverified")
+    with st.container(key="dg_market_chart", border=True):
+        fig = go.Figure(go.Scatter(
+            x=md.df["time"], y=md.df["close"], mode="lines", name="Close",
+            line=dict(color="#ff812f", width=2.25),
+            hovertemplate="%{x|%d %b %H:%M} UTC<br>$%{y:,.2f}<extra></extra>",
+        ))
+        fig.update_layout(
+            template="plotly_dark", height=370, margin=dict(l=12, r=12, t=42, b=20),
+            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+            title=f"{SYMBOL} perpetual · 5-minute close" + (" · SYNTHETIC" if md.origin == "synthetic" else ""),
+            xaxis=dict(gridcolor="#2e3540"), yaxis=dict(gridcolor="#2e3540", ticksuffix=" USD"),
+        )
+        st.plotly_chart(fig, width="stretch")
     st.caption(f"Source: `{md.source}` · range {md.start:%Y-%m-%d %H:%M} → {md.end:%Y-%m-%d %H:%M} UTC "
                f"({ist(md.start)} → {ist(md.end)}) · fetched {md.fetched_utc} · contract size: {cv_note}")
     if md.errors:

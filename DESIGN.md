@@ -28,9 +28,9 @@ Use orange for actions and a teal or gray comparison series beside the orange se
 
 ## Dashboard layout
 
-- Start with a DriftGuard header, a descriptive title, and a Delta Demo context label. Keep set-up controls in the sidebar and retain the existing Streamlit tab navigation.
+- Start with a DriftGuard header, a Delta Demo context label, and the latest sampled BTCUSD close with its source label. Keep setup controls in the sidebar. Put the live journey, market, strategy health, fill check, and allocation at the front of the tab bar.
 - On wider screens, use side-by-side panels for complementary evidence such as the replay chart and next-trade allocation. Give the chart the larger column.
-- Below 640 px, stack the header and keep the status label visible. Let tabs and wide tables scroll within their own region. Size charts to their containers.
+- Below 640 px, stack the header and keep the price source visible. Let tabs and wide tables scroll within their own region. Place market metrics above the chart and size the chart to its container.
 - Place the status, next allocation and reason before optional visual effects. Chart legends, currencies, time ranges and data provenance stay visible. When data is absent, show its state beside the affected result.
 - Use text and borders for keyboard focus. Keep the effects toggle reachable and support reduced motion.
 

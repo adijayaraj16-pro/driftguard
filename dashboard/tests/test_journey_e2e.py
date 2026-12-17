@@ -109,3 +109,28 @@ def test_passport_with_zero_trades_does_not_crash(monkeypatch, tmp_path):
         at.session_state["flow_step"] = step
         at.run()
         assert not at.exception, (step, [e.value for e in at.exception])
+
+
+def test_fast_timeframe_still_gets_20_real_paper_trades(monkeypatch, tmp_path):
+    """5m loads only 7 days for the chart; the automatic paper run must reach the 20 trades drift watch needs by
+    using a longer window of REAL Delta 5m candles (never simulated data)."""
+    from streamlit.testing.v1 import AppTest
+    import flow_ui
+    monkeypatch.setenv("DG_OFFLINE", "1")
+    monkeypatch.setattr(flow_ui, "JPATH", str(tmp_path / "journal.jsonl"))
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.session_state["flow_step"] = 1
+    at.run()
+    at.selectbox(key="dial_tf").set_value("5m").run()
+    at.session_state["flow_step"] = 3
+    at.run()
+    [b for b in at.button if (b.key or "") == "flow_mkpp"][0].click().run()
+    at.session_state["flow_step"] = 6
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    d = at.session_state["flow_drift"]
+    assert d is not None and d["badge"] == "PAPER" and len(d["trades"]) >= 20, len(at.session_state["flow_live_trades"])
+    for step in (7, 8):
+        at.session_state["flow_step"] = step
+        at.run()
+        assert not at.exception, (step, [e.value for e in at.exception])

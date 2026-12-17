@@ -384,12 +384,25 @@ def _paper_state():
                                         "speed": 60, "hash": None, "stopped": None})
 
 
+PAPER_DAYS = {"5m": 30, "15m": 60, "1h": 900, "4h": 900}   # longer REAL history used only if the short window has < 20 trades
+
+
 def _auto_paper(s, prod, cdf, cbadge, fund):
-    """Live journey: run the paper strategy over all recent REAL Delta candles at once (no simulated data)."""
-    end = cdf["time"].iloc[-1]
-    days = max(1, int((end - cdf["time"].iloc[0]).total_seconds() / 86400) - 3)
-    begin = end - pd.Timedelta(days=days)
-    r = paper.simulate(cdf, s, prod, fund, start=begin, force_close=False)
+    """Live journey: run the paper strategy over all recent REAL Delta candles at once (no simulated data).
+    A fast timeframe (5m) loads only 7 days for the chart; if that gives fewer than 20 trades, the run uses a longer
+    window of REAL Delta candles for the same timeframe."""
+    def run(df):
+        end = df["time"].iloc[-1]
+        days = max(1, int((end - df["time"].iloc[0]).total_seconds() / 86400) - 3)
+        begin = end - pd.Timedelta(days=days)
+        return paper.simulate(df, s, prod, fund, start=begin, force_close=False), begin, end, days
+    r, begin, end, days = run(cdf)
+    if len(r.trades) < C.MIN_TRADES and PAPER_DAYS.get(s.timeframe, 0) > TF_DAYS.get(s.timeframe, 0):
+        ldf, lbadge = _candles(s.timeframe, PAPER_DAYS[s.timeframe], _off())[:2]
+        if lbadge in ("REAL", "CACHED") and len(ldf) > len(cdf):
+            r2 = run(ldf)
+            if len(r2[0].trades) > len(r.trades):
+                r, begin, end, days = r2
     SS["flow_live_trades"], SS["flow_paper_open"] = r.trades, r.open_position
     ps = _paper_state()
     ps.update(mode="offline replay", start=begin, cursor=end, running=False, hash=s.hash(), days=days,

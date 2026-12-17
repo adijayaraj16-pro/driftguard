@@ -1,0 +1,55 @@
+:root {
+    --dg-canvas: #17191f;
+    --dg-surface: #242831;
+    --dg-border: #3b4350;
+    --dg-text: #f1f3f5;
+    --dg-muted: #aeb6c2;
+    --dg-accent: #ff812f;
+}
+
+.dg-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 0 20px;
+    border-bottom: 1px solid var(--dg-border);
+    margin-bottom: 12px;
+}
+
+.dg-header h1 {
+    margin: 0;
+    padding: 0;
+    color: var(--dg-text);
+    font-size: clamp(1.75rem, 4vw, 2.5rem);
+    line-height: 1.15;
+    letter-spacing: -.02em;
+}
+
+.dg-header h1 span { color: var(--dg-accent); }
+.dg-header p { margin: 6px 0 0; color: var(--dg-muted); }
+.dg-market {
+    border: 1px solid var(--dg-border);
+    border-radius: 999px;
+    padding: 6px 12px;
+    color: var(--dg-text);
+    white-space: nowrap;
+    font-size: .875rem;
+    font-weight: 600;
+}
+.dg-state,
+[data-testid="stMetricValue"] { font-variant-numeric: tabular-nums; }
+button[data-testid$="Primary"], button[data-testid$="Primary"] * { color: #181310; }
+.stApp :is(button, a, input, select, textarea, [role="tab"]):focus-visible {
+    outline: 2px solid var(--dg-accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+    .dg-header { align-items: flex-start; flex-direction: column; gap: 10px; padding-bottom: 16px; }
+    [data-baseweb="tab-list"] { overflow-x: auto; }
+    [data-baseweb="tab"] { flex-shrink: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dg-header *, .dg-state, .dg-badge { animation: none !important; transition: none !important; }
+}

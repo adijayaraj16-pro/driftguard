@@ -7,6 +7,7 @@ Sends no order by itself. The only order path is dg/order_send.py: Delta Demo te
 """
 import json
 import os
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -29,21 +30,23 @@ SYMBOL = "BTCUSD"
 os.environ.setdefault("DG_OFFLINE_BASE", os.environ.get("DG_OFFLINE", ""))   # value at server start, kept once
 _ORIG_OFFLINE = os.environ["DG_OFFLINE_BASE"].strip() in ("1", "true", "yes")
 st.set_page_config(page_title="DriftGuard · Delta Demo", page_icon="🛡️", layout="wide")
+_styles = Path(HERE, "theme.css").read_text(encoding="utf-8")
+st.markdown(f"<style>{_styles}</style>", unsafe_allow_html=True)
 st.markdown("""<style>
-.st-key-dg_health_card{position:relative;border:1px solid #1f2a44;border-radius:14px;padding:16px 18px;overflow:hidden;background:#0b1220}
+.st-key-dg_health_card{position:relative;border:1px solid #3b4350;border-radius:14px;padding:16px 18px;overflow:hidden;background:#17191f}
 .st-key-dg_health_card .st-key-dgfx_bg{position:absolute!important;inset:0;z-index:0;pointer-events:none;margin:0!important}
 .st-key-dg_health_card .st-key-dgfx_bg iframe{position:absolute;inset:0;height:100%!important;width:100%!important;pointer-events:none}
 .st-key-dg_health_card [data-testid="stHorizontalBlock"]{position:relative;z-index:1}
 .st-key-dgfx_hero iframe,.st-key-dgfx_spiral iframe{display:block}
-.dg-state{border:2px solid;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:1.05rem;background:rgba(11,18,32,.85)}
-.dg-say{font-size:1.15rem;line-height:1.5;background:#111a2e;border-left:4px solid #fd7d02;padding:.8rem 1rem;border-radius:6px;margin:.4rem 0 1rem}
+.dg-state{border:2px solid;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:1.05rem;background:rgba(23,25,31,.92)}
+.dg-say{font-size:1.15rem;line-height:1.5;background:#242831;border-left:4px solid #ff812f;padding:.8rem 1rem;border-radius:6px;margin:.4rem 0 1rem}
 .dg-badge{display:inline-block;padding:3px 12px;border-radius:999px;font-weight:700;font-size:13px;letter-spacing:.5px}
 .real{background:rgba(34,197,94,.15);color:#22c55e;border:1px solid #22c55e}
 .cached{background:rgba(59,130,246,.15);color:#60a5fa;border:1px solid #60a5fa}
 .sim{background:rgba(245,165,36,.15);color:#f5a524;border:1px solid #f5a524}
-.bad{background:rgba(239,68,68,.15);color:#ef4444;border:1px solid #ef4444}
+.bad{background:rgba(255,135,150,.12);color:#ff8796;border:1px solid #ff8796}
 .ok{background:rgba(34,197,94,.15);color:#22c55e;border:1px solid #22c55e}
-.watch{background:rgba(239,68,68,.15);color:#ef4444;border:1px solid #ef4444}
+.watch{background:rgba(255,204,112,.12);color:#ffcc70;border:1px solid #ffcc70}
 .ins{background:#1b2540;color:#8a96b0;border:1px solid #2a3a5c}
 </style>""", unsafe_allow_html=True)
 
@@ -163,7 +166,12 @@ with st.sidebar:
 
 offline_mode = offline()
 fx_cfg = effects.load_config()
-st.markdown("# Drift<span style='color:#fd7d02'>Guard</span> · BTCUSD on Delta Demo", unsafe_allow_html=True)
+st.markdown(
+    '<header class="dg-header"><div><h1>Drift<span>Guard</span></h1>'
+    '<p>Strategy health and execution monitoring</p></div>'
+    '<span class="dg-market">BTCUSD · Delta Demo</span></header>',
+    unsafe_allow_html=True,
+)
 st.caption("Record a signal → place the trade manually in Delta Demo → match its fills → slippage → strategy health")
 
 
@@ -276,10 +284,10 @@ tab_f, tab_v, tab_j, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab
 # ---------------------------------------------------------------- market
 with tab_m:
     badge(md.label, {"testnet": "real", "public": "real", "cached": "cached", "synthetic": "sim"}[md.origin])
-    fig = go.Figure(go.Scatter(x=md.df["time"], y=md.df["close"], mode="lines", line=dict(color="#fd7d02", width=1.8),
+    fig = go.Figure(go.Scatter(x=md.df["time"], y=md.df["close"], mode="lines", line=dict(color="#ff812f", width=1.8),
                                name="close"))
     fig.update_layout(template="plotly_dark", height=430, margin=dict(l=10, r=10, t=30, b=10),
-                      paper_bgcolor="#0b1220", plot_bgcolor="#0b1220",
+                      paper_bgcolor="#17191f", plot_bgcolor="#17191f",
                       title=f"{SYMBOL} perpetual · 5-minute close" + (" · SYNTHETIC" if md.origin == "synthetic" else ""))
     st.plotly_chart(fig, width="stretch")
     c1, c2, c3, c4 = st.columns(4)
@@ -541,11 +549,11 @@ def health_card():
             fig.add_trace(go.Scatter(x=s["trade"], y=s["paper_full"].cumsum(), name="100% paper copy",
                                      line=dict(color="#8a96b0")))
             fig.add_trace(go.Scatter(x=s["trade"], y=s["paper_throttled"].cumsum(), name="DriftGuard-sized copy",
-                                     line=dict(color="#fd7d02", width=2.5)))
+                                     line=dict(color="#ff812f", width=2.5)))
             fig.add_trace(go.Scatter(x=s["trade"], y=s["alloc_applied"], name="allocation", yaxis="y2",
                                      line=dict(color=info["color"], shape="hv", dash="dot")))
             fig.update_layout(template="plotly_dark", height=300, margin=dict(l=10, r=10, t=10, b=10),
-                              paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(11,18,32,.85)",
+                              paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(23,25,31,.92)",
                               xaxis=dict(title="closed trade #", range=[0.5, n + 0.5]), yaxis_title="cumulative P&L (USD)",
                               yaxis2=dict(overlaying="y", side="right", range=[0, 1.05], tickformat=".0%"),
                               legend=dict(orientation="h", y=-0.3))
@@ -613,11 +621,11 @@ with tab_h:
             rm = drift.rolling_metrics(sel["net_pnl"], int(recent_n))
             fig = go.Figure()
             fig.add_trace(go.Scatter(x=rm["trade"], y=rm["rolling_win_rate"], name=f"rolling win rate ({recent_n})",
-                                     line=dict(color="#fd7d02")))
+                                     line=dict(color="#ff812f")))
             if res.threshold is not None:
                 fig.add_hline(y=res.threshold, line=dict(color="#ef4444", dash="dash"), annotation_text="WATCH threshold")
             fig.update_layout(template="plotly_dark", height=300, margin=dict(l=10, r=10, t=30, b=10),
-                              paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", yaxis_tickformat=".0%",
+                              paper_bgcolor="#17191f", plot_bgcolor="#17191f", yaxis_tickformat=".0%",
                               xaxis_title="closed trade #")
             st.plotly_chart(fig, width="stretch")
             view = sel.copy()
@@ -661,8 +669,8 @@ with tab_r:
     for st_, colr in (("ELEVATED", "#f5a524"), ("STRESS", "#ef4444")):
         z = lab[lab["regime"] == st_]
         fig.add_trace(go.Scatter(x=z["time"], y=z["close"], mode="markers", marker=dict(color=colr, size=4), name=st_))
-    fig.update_layout(template="plotly_dark", height=300, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="#0b1220",
-                      plot_bgcolor="#0b1220", title="BTCUSD hourly, coloured by regime (30 days)")
+    fig.update_layout(template="plotly_dark", height=300, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="#17191f",
+                      plot_bgcolor="#17191f", title="BTCUSD hourly, coloured by regime (30 days)")
     st.plotly_chart(fig, width="stretch")
     st.subheader("This strategy in comparable conditions")
     origin_badge(fills_origin)
@@ -748,11 +756,11 @@ with tab_p:
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=stp["trade"], y=stp["paper_full"].cumsum(), name="100% paper copy", line=dict(color="#8a96b0")))
         fig.add_trace(go.Scatter(x=stp["trade"], y=stp["paper_throttled"].cumsum(), name="throttled paper copy",
-                                 line=dict(color="#fd7d02", width=2.5)))
+                                 line=dict(color="#ff812f", width=2.5)))
         fig.add_trace(go.Scatter(x=stp["trade"], y=stp["alloc_applied"], name="allocation", yaxis="y2",
                                  line=dict(color="#22c55e", shape="hv", dash="dot")))
-        fig.update_layout(template="plotly_dark", height=340, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="#0b1220",
-                          plot_bgcolor="#0b1220", xaxis_title="closed trade #", yaxis_title="cumulative P&L (USD)",
+        fig.update_layout(template="plotly_dark", height=340, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="#17191f",
+                          plot_bgcolor="#17191f", xaxis_title="closed trade #", yaxis_title="cumulative P&L (USD)",
                           yaxis2=dict(overlaying="y", side="right", range=[0, 1.05], tickformat=".0%", title="allocation"),
                           legend=dict(orientation="h"))
         st.plotly_chart(fig, width="stretch", key=chart_key)
@@ -907,10 +915,10 @@ with tab_l:
                     "0.02% slippage and 0.05% taker fee per side.")
         tip("paper_strategy")
         eq = ptr["net_pnl"].cumsum()
-        fig = go.Figure(go.Scatter(x=ptr["close_utc"], y=eq, mode="lines+markers", line=dict(color="#fd7d02"),
+        fig = go.Figure(go.Scatter(x=ptr["close_utc"], y=eq, mode="lines+markers", line=dict(color="#ff812f"),
                                    name="cumulative paper P&L"))
         fig.update_layout(template="plotly_dark", height=260, margin=dict(l=10, r=10, t=10, b=10),
-                          paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", yaxis_title="USD")
+                          paper_bgcolor="#17191f", plot_bgcolor="#17191f", yaxis_title="USD")
         st.plotly_chart(fig, width="stretch", key="paper_eq")
         if popen:
             st.caption(f"Open paper position: {popen['side']} from {popen['entry']:,.1f} since {ist(popen['since_utc'])}, "

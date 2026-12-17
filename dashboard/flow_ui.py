@@ -264,7 +264,7 @@ def step_passport(s, prod, cdf, cbadge, fund, hist, now, demo=False):
             SS["flow_pp"], SS["flow_baseline"] = pp, pp["baseline"]
             bl = pp["baseline"]
             _log("SETUP", f"Built strategy: {s.direction}, leverage {s.leverage:g}x, timeframe {s.timeframe}",
-                 f"Passport on {cbadge} prices: win rate {bl.get('win_rate', 0):.0%}, {bl.get('trades_per_day') or 0:.2f} trades/day",
+                 f"Passport on {cbadge} prices: {bl.get('trades') or 0} trades, win rate {(bl.get('win_rate') or 0):.0%}, {(bl.get('trades_per_day') or 0):.2f} trades/day",
                  "Baseline saved", "Drift is measured against this snapshot.", f"Passport {path.name}")
             SS["flow_saved_msg"] = f"Saved {path.name}"
     if SS.get("flow_saved_msg"):

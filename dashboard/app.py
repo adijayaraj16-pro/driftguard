@@ -100,13 +100,17 @@ with st.sidebar:
                         fh.write(f'DELTA_API_KEY = "{in_key}"\nDELTA_API_SECRET = "{in_sec}"\n')
                     os.environ["DELTA_API_KEY"], os.environ["DELTA_API_SECRET"] = in_key, in_sec
                     try:
-                        _c = DeltaClient(BASE, in_key, in_sec)
+                        _c = DeltaClient(BASE, in_key, in_sec, timeout=12)
                         _p, _f = _c.positions(), _c.fills(max_pages=1)
                         st.success(f"WORKS: {len(_p)} position(s), {len(_f)} fill(s). Saved.")
                         st.cache_data.clear()
                     except DeltaError as _e:
-                        st.error(f"Saved, but Delta said: {_e}. A new key needs ~5 min to activate; "
-                                 "also check the IP whitelist.")
+                        if _e.kind in ("timeout", "network"):
+                            st.warning("Saved. The internet is slow right now, so Delta did not answer in time. "
+                                       "This is not a key problem: refresh the page in a minute.")
+                        else:
+                            st.error(f"Saved, but Delta said: {_e}. A new key needs ~5 min to activate; "
+                                     "also check the IP whitelist.")
     TG_PATH = os.path.join(HERE, ".streamlit", "telegram.json")
     tg_token, tg_chat = alerts.load(TG_PATH)
     with st.expander("📱 Phone alerts (Telegram)", expanded=False):

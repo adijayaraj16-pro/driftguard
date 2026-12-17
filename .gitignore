@@ -49,3 +49,4 @@ passports/
 /futures-trades-monthly-*.zip
 !out/regimes.csv
 !out_delta/regimes.csv
+.deploy/

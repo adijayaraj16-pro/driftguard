@@ -134,3 +134,54 @@ def test_fast_timeframe_still_gets_20_real_paper_trades(monkeypatch, tmp_path):
         at.session_state["flow_step"] = step
         at.run()
         assert not at.exception, (step, [e.value for e in at.exception])
+
+
+def test_import_strategy_file_starts_at_step_2_and_runs_to_8(monkeypatch, tmp_path):
+    """Import mode: load a strategy file (same as Export), journey continues at step 2 and reaches step 8."""
+    import json
+    from streamlit.testing.v1 import AppTest
+    import flow_ui
+    from dg import spec
+    monkeypatch.setenv("DG_OFFLINE", "1")
+    monkeypatch.setattr(flow_ui, "JPATH", str(tmp_path / "journal.jsonl"))
+    sp = spec.preset("Short strangle (unhedged)")
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    at.radio(key="flow_mode").set_value("import").run()
+    assert at.session_state["flow_step"] == 1 and not at.exception
+    nav2 = [b for b in at.button if (b.key or "") == "flow_nav_2"][0]
+    assert nav2.disabled                                     # nothing loaded yet
+    at.text_area(key="flow_paste").set_value(json.dumps({"driftguard_strategy": 1, **sp.to_dict()})).run()
+    at.button(key="flow_do_import").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["flow_step"] == 2 and at.session_state["flow_imported"] == sp.name
+    assert at.session_state["flow_spec"]["options"]["structure"] == "short_strangle"
+    [b for b in at.button if (b.key or "") == "flow_nav_3"][0].click().run()
+    [b for b in at.button if (b.key or "") == "flow_mkpp"][0].click().run()
+    for step in (4, 6, 7, 8):
+        at.session_state["flow_step"] = step
+        at.run()
+        assert not at.exception, (step, [e.value for e in at.exception])
+
+
+def test_import_rejects_bad_files():
+    import flow_ui
+    assert flow_ui.parse_strategy("not json")[1]
+    assert flow_ui.parse_strategy("[1,2]")[1]
+    sp, errs = flow_ui.parse_strategy('{"strategy": {"name": "x", "leverage": 5, "timeframe": "1h"}}')
+    assert not errs and sp.leverage == 5
+
+
+def test_build_options_type_and_export(monkeypatch, tmp_path):
+    from streamlit.testing.v1 import AppTest
+    import flow_ui
+    monkeypatch.setenv("DG_OFFLINE", "1")
+    monkeypatch.setattr(flow_ui, "JPATH", str(tmp_path / "journal.jsonl"))
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.run()
+    assert at.session_state["flow_spec"]["options"]["structure"] == "none"      # futures by default
+    at.radio(key="dial_type").set_value("options").run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["flow_spec"]["options"]["structure"] != "none"
+    at.radio(key="dial_type").set_value("futures").run()
+    assert at.session_state["flow_spec"]["options"]["structure"] == "none"

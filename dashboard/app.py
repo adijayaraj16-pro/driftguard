@@ -289,11 +289,11 @@ if demo_on:
                      cv, get_hourly(), regime.hmm_latest(ROOT), (int(recent_n), int(baseline_n), float(drop)), EXAMPLE_PATH)
     st.stop()
 
-MAIN_TABS = ["🟢 Live journey (8 steps)", "💰 Value for Delta", "🧪 Judge tests"]
-EXTRA_TABS = ["⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check",
+MAIN_TABS = ["🟢 Live journey (8 steps)", "💰 Value for Delta"]
+EXTRA_TABS = ["🧪 Automated checks", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check",
               "🩺 Strategy health", "🧭 Regime Matcher", "🔍 Loss Explainer", "⚖️ Paper allocation"]
 _tabs = st.tabs(MAIN_TABS + (EXTRA_TABS if EXTRAS else []))
-tab_f, tab_v, tab_j = _tabs[:3]
+tab_f, tab_v = _tabs[:2]
 
 with tab_f:
     import flow_ui
@@ -303,13 +303,12 @@ with tab_v:
     import value_ui
     value_ui.render()
 
+if not EXTRAS:
+    st.stop()          # the older tools only load when "Show extra tools" is on: faster app, fewer tabs
+tab_j, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = _tabs[2:]
 with tab_j:
     import judge_tests
     judge_tests.render()
-
-if not EXTRAS:
-    st.stop()          # the older tools only load when "Show extra tools" is on: faster app, fewer tabs
-tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = _tabs[3:]
 
 # ---------------------------------------------------------------- market
 with tab_m:

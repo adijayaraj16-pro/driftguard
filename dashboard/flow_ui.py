@@ -121,8 +121,9 @@ def why(text):
 # ---------------------------------------------------------------- stepper
 def stepper(ready):
     cur = SS.setdefault("flow_step", 1)
-    cols = st.columns(len(STEPS))
-    for i, (c, name) in enumerate(zip(cols, STEPS), start=1):
+    labels = (["1 Import"] + STEPS[1:]) if SS.get("flow_mode") == "import" else STEPS
+    cols = st.columns(len(labels))
+    for i, (c, name) in enumerate(zip(cols, labels), start=1):
         ok, reason = ready(i)
         label = ("● " if i == cur else "") + name
         if c.button(label, key=f"flow_nav_{i}", disabled=not ok, help=None if ok else reason, width="stretch",
@@ -151,12 +152,13 @@ def set_dials(sp):
                "dial_lev": float(sp.leverage), "dial_acct": float(sp.account), "dial_size": sp.size_pct * 100,
                "dial_mtd": int(sp.max_trades_day), "dial_mdl": sp.max_daily_loss * 100, "dial_ostr": o.structure,
                "dial_okind": o.kind, "dial_oside": o.side, "dial_ocon": int(o.contracts), "dial_ooff": min(49.0, max(0.5, o.strike_offset * 100)),
-               "dial_oexp": int(o.expiry_days), "dial_ohedge": o.hedge_offset * 100, "dial_ocap": o.max_loss_cap * 100})
+               "dial_oexp": int(o.expiry_days), "dial_ohedge": o.hedge_offset * 100, "dial_ocap": o.max_loss_cap * 100,
+               "dial_type": "options" if o.structure != "none" else "futures"})
 
 
 DIAL_KEYS = ("dial_dir", "dial_fast", "dial_slow", "dial_tf", "dial_exit", "dial_tp", "dial_sl", "dial_lev", "dial_acct",
              "dial_size", "dial_mtd", "dial_mdl", "dial_ostr", "dial_okind", "dial_oside", "dial_ocon", "dial_ooff",
-             "dial_oexp", "dial_ohedge", "dial_ocap")
+             "dial_oexp", "dial_ohedge", "dial_ocap", "dial_type")
 
 
 def _load_preset():
@@ -176,7 +178,13 @@ def step_build(prod, demo):
     elif any(k not in SS for k in DIAL_KEYS):          # dials were not drawn last run (other step): restore them
         set_dials(spec.StrategySpec.from_dict(SS["flow_spec"]))
     s = spec.StrategySpec.from_dict(SS["flow_spec"])
-    st.markdown("**Futures dials** (BTCUSD perpetual)")
+    stype = st.radio("Strategy type (as in Delta's Algo Builder)", ["futures", "options"], key="dial_type", horizontal=True,
+                     format_func={"futures": "🚀 Futures · perpetual futures",
+                                  "options": "🔀 Options · multi-leg calls and puts"}.get)
+    if stype == "options" and SS.get("dial_ostr", "none") == "none":
+        SS["dial_ostr"] = "short_strangle"
+    st.markdown("**Entry / exit conditions** (EMA crossover on BTCUSD" + (" perpetual)" if stype == "futures" else
+                ", times the option entries)") + " · **Universal exit**: take profit, stop loss")
     a, b, c, d = st.columns(4)
     s.direction = a.selectbox("Direction", spec.DIRECTIONS, key="dial_dir")
     s.fast = int(b.number_input("Fast EMA (candles)", 2, 400, "min", key="dial_fast"))
@@ -194,10 +202,13 @@ def step_build(prod, demo):
     s.size_pct = b.number_input("Margin per trade (% of account)", 0.1, 100.0, "min", 1.0, key="dial_size") / 100
     s.max_trades_day = int(c.number_input("Max trades / day", 1, 500, "min", key="dial_mtd"))
     s.max_daily_loss = d.number_input("Max daily loss % (0 = none)", 0.0, 99.0, "min", 0.5, key="dial_mdl") / 100
-    with st.expander("Options dials (design + SIMULATED pricing)", expanded=s.options.structure != "none"):
+    opt_box = st.container(border=True) if stype == "options" else st.empty()
+    with opt_box:
+      if stype == "options":
+        st.markdown("**Options legs** (BTC options on Delta)")
         o = s.options
         a, b, c, d = st.columns(4)
-        o.structure = a.selectbox("Structure", spec.OPT_STRUCTURES, key="dial_ostr")
+        o.structure = a.selectbox("Structure", spec.OPT_STRUCTURES[1:], key="dial_ostr")
         o.kind = b.selectbox("Call / put (single)", ["call", "put"], key="dial_okind")
         o.side = c.selectbox("Buy / sell (single)", ["buy", "sell"], key="dial_oside")
         o.contracts = int(d.number_input("Option contracts", 1, 100000, "min", key="dial_ocon"))
@@ -206,8 +217,10 @@ def step_build(prod, demo):
         o.expiry_days = int(b.number_input("Expiry (days)", 1, 90, "min", key="dial_oexp"))
         o.hedge_offset = c.number_input("Hedge wing % beyond strike (0 = none)", 0.0, 49.0, "min", 0.5, key="dial_ohedge") / 100
         o.max_loss_cap = d.number_input("Max-loss cap % of account (0 = none)", 0.0, 100.0, "min", 1.0, key="dial_ocap") / 100
-        st.caption("Option prices are SIMULATED with Black-Scholes at recent realised volatility. Delta's option chain "
-                   "(GET /v2/tickers?contract_types=call_options,put_options) was not used in this prototype.")
+        st.caption("Option legs are priced in the crash test with Black-Scholes at recent realised volatility (SIMULATED), "
+                   "because Delta does not publish prices of expired options. Hedges in step 8 use Delta's live option chain.")
+    if stype == "futures":
+        s.options.structure = "none"
     errs = spec.validate(s, prod["max_leverage"])
     for f, m in errs.items():
         st.error(f"{f}: {m}")
@@ -217,9 +230,70 @@ def step_build(prod, demo):
         st.warning("You changed dials while a paper run exists. Reset the live paper run (step 5) to apply them.")
     with st.expander("StrategySpec JSON"):
         st.json(s.to_dict())
+    st.download_button("⬇ Export strategy (JSON)", json.dumps({"driftguard_strategy": 1, **s.to_dict()}, indent=2),
+                       f"{s.name.replace(' ', '_')}.driftguard.json", "application/json", key="flow_export",
+                       help="Save this strategy. Anyone can load it with 'Import your strategy' and start at step 2.")
     why("Every later step (Passport, stress test, drift watch) measures *this* exact set of dials. "
         "Changing a dial creates a new spec hash.")
     return s
+
+
+def parse_strategy(text):
+    """Strategy file (JSON) -> (StrategySpec, errors). Accepts DriftGuard's export, or the same fields under "strategy"."""
+    try:
+        d = json.loads(text)
+    except (ValueError, TypeError) as e:
+        return None, {"file": f"Not valid JSON ({e})."}
+    if isinstance(d, dict) and isinstance(d.get("strategy"), dict):
+        d = d["strategy"]
+    if not isinstance(d, dict):
+        return None, {"file": "Expected a JSON object with the strategy fields."}
+    d = {k: v for k, v in d.items() if k != "driftguard_strategy"}
+    try:
+        sp = spec.StrategySpec.from_dict(d)
+    except (TypeError, ValueError) as e:
+        return None, {"file": f"Unknown field or wrong type: {e}"}
+    return sp, {}
+
+
+def _do_import(sp):
+    for k in ["flow_pp", "flow_stress", "flow_drift", "flow_paper", "flow_live_trades", "flow_paper_open",
+              "flow_run_hash", "flow_autopaper_hash", "flow_baseline", "flow_saved_msg"]:
+        SS.pop(k, None)
+    set_dials(sp)
+    SS["flow_valid"], SS["flow_imported"], SS["flow_step"] = True, sp.name, 2
+
+
+def step_import(prod):
+    st.subheader("1 · Import your strategy")
+    st.caption("Already have a strategy? Load its file and DriftGuard starts at step 2: dial feedback, Passport, crash "
+               "test, paper run on real Delta prices, drift watch, explain why and advice.")
+    up = st.file_uploader("Strategy file (.json)", type=["json"], key="flow_upload")
+    txt = st.text_area("…or paste the strategy JSON", key="flow_paste", height=120)
+    c1, c2 = st.columns([1, 1])
+    sample = c2.selectbox("No file? Download a sample strategy", list(spec.PRESETS), key="flow_sample")
+    sp0 = spec.preset(sample)
+    c2.download_button("⬇ Sample file", json.dumps({"driftguard_strategy": 1, **sp0.to_dict()}, indent=2),
+                       f"{sample.replace(' ', '_').replace(':', '')}.driftguard.json", "application/json", key="flow_sample_dl")
+    src = up.getvalue().decode("utf-8", "replace") if up is not None else (txt or "").strip()
+    if c1.button("📥 Load strategy and continue", key="flow_do_import", type="primary", disabled=not src):
+        sp, errs = parse_strategy(src)
+        if not errs:
+            errs = spec.validate(sp, prod["max_leverage"])
+        if errs:
+            for f, m in errs.items():
+                st.error(f"{f}: {m}")
+        else:
+            _do_import(sp)
+            _log("SETUP", f"Imported strategy '{sp.name}'", f"{'Options' if sp.options.structure != 'none' else 'Futures'}, "
+                 f"{sp.direction}, {fmt(sp.leverage, 'g')}x, {sp.timeframe}", "Strategy loaded", "Valid strategy file.",
+                 "Journey continues at step 2")
+            st.rerun()
+    if SS.get("flow_imported"):
+        st.success(f"Loaded: {SS['flow_imported']}. Go on with step 2.")
+    st.caption("The file has the same building blocks as Delta's Algo Builder: type (futures or options), entry/exit "
+               "conditions, take profit, stop loss, size, leverage and option legs. Export any strategy from "
+               "'Build your strategy' with ⬇ Export.")
 
 
 # ---------------------------------------------------------------- step 2
@@ -873,6 +947,8 @@ def render(demo=False):
     def ready(i):
         if i <= 1:
             return True, ""
+        if SS.get("flow_mode") == "import" and not SS.get("flow_imported"):
+            return False, "Load a strategy file in step 1 first."
         if not SS.get("flow_valid", True):
             return False, "Fix the dial errors in step 1 first."
         if i == 2:
@@ -895,6 +971,12 @@ def render(demo=False):
         st.success(f"🟢 LIVE journey: prices ({cbadge}), funding, option chain and order book come from Delta's API now. "
                    + ("Your Delta Demo key is loaded: step 8 can read your position and send orders to the Demo testnet on your click."
                       if k else "Connect a Delta Demo API key in the sidebar to read your position and enable Send in step 8."))
+    if not demo:
+        mode = st.radio("How do you want to start?", ["build", "import"], key="flow_mode", horizontal=True,
+                        format_func={"build": "🛠 Build your strategy (steps 1–8)",
+                                     "import": "📥 Import your strategy (file → steps 2–8)"}.get)
+    else:
+        mode = "build"
     nav_box = st.container()          # stepper is drawn after the step runs, so it reflects what the step just did
     step = SS.setdefault("flow_step", 1)
     live_n = len(SS.get("flow_live_trades")) if SS.get("flow_live_trades") is not None else 0
@@ -902,7 +984,9 @@ def render(demo=False):
             and (step >= 6 or SS.pop("flow_autopaper", False)) and SS.get("flow_autopaper_hash") != s.hash()):
         _auto_paper(s, prod, cdf, cbadge, fund)
     chip(cnotes)
-    if step == 1:
+    if step == 1 and mode == "import":
+        step_import(prod)
+    elif step == 1:
         s = step_build(prod, demo)
     elif step == 2:
         step_feedback(s, prod, pbadge, cdf, cbadge)

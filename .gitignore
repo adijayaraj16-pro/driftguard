@@ -50,3 +50,4 @@ passports/
 !out/regimes.csv
 !out_delta/regimes.csv
 .deploy/
+START_PUBLIC.bat

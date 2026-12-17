@@ -3,7 +3,8 @@
 **A risk guard for algo traders on Delta Exchange.** It notices when a strategy stops behaving like its backtest, and
 resizes, hedges or blocks orders before one bad week wipes out the account.
 
-Live app: https://driftguard-iitb.streamlit.app (always on, real Delta prices) · Delta Exchange × Techfest IIT Bombay 2026, Round 2
+Live app: https://driftguard-iitb.streamlit.app · Delta Exchange × Techfest IIT Bombay 2026, Round 2
+Prices come from Delta's public endpoints (guidelines Fix 1). Reading the Demo account and Send use our API key, which Delta only accepts from a whitelisted Indian IP, so we show those live from the team laptop.
 
 ## The problem
 Retail algo traders run strategies with leverage. When the market changes ("drift"), the bot keeps trading as before.
@@ -58,7 +59,7 @@ If only 30% of blown-up traders quit, the gain is still +2.9%. Delta can plug in
 ## Run it
 ```
 git lfs install && git clone https://github.com/adijayaraj16-pro/driftguard && cd driftguard
-SETUP.bat  (once)    START_DEMO.bat → http://127.0.0.1:8501    START_PUBLIC.bat → public https link
+SETUP.bat  (once)    START_DEMO.bat → http://127.0.0.1:8501
 ```
 Mac/Linux: `python3 -m venv .venv && .venv/bin/pip install -r dashboard/requirements.txt && cd dashboard && ../.venv/bin/streamlit run app.py`
 Your Delta account (position, Send to Delta Demo) needs a Delta key from a whitelisted Indian IP, so run it locally or on an India server (see Run it). Delta **Demo** API key: paste it in the sidebar, or `dashboard/.streamlit/secrets.toml` (`DELTA_API_KEY`, `DELTA_API_SECRET`; git-ignored).

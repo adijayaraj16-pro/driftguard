@@ -150,7 +150,7 @@ with st.sidebar:
                         help="Walks through DriftGuard in 8 steps with one sentence to read aloud per step.")
     st.divider()
     big_font = st.toggle("🔠 Large fonts (projector)", value=False, key="dg_big")
-    use_sim = st.toggle("Show SIMULATED example when the Demo account is unavailable or has no fills yet", value=True)
+    use_sim = st.toggle("Show SIMULATED example when the Demo account is unavailable or has no fills yet", value=False)
     st.divider()
     st.markdown("**Drift detector**")
     recent_n = st.number_input("Recent window (closed trades)", 3, 100, 10)

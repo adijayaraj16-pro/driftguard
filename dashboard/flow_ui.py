@@ -384,7 +384,9 @@ def step_paper(s, prod, cdf, cbadge, fund, demo, now):
     a, b, c, d, e = st.columns([1.3, 1, 1, 1, 1])
     mode_opts = ["offline replay"] if (demo or _off()) else ["offline replay", "live (poll Delta)"]
     ps["mode"] = a.radio("Mode", mode_opts, index=0 if ps["mode"] not in mode_opts else mode_opts.index(ps["mode"]),
-                         key="flow_pmode", horizontal=True)
+                         key="flow_pmode", horizontal=True,
+                         format_func=lambda m: {"offline replay": "Replay recent REAL Delta prices",
+                                                "live (poll Delta)": "Live (poll Delta now)"}.get(m, m))
     ps["speed"] = b.select_slider("Replay speed", [1, 10, 60, 600], value=ps["speed"], key="flow_speed",
                                   help="Minutes of market time per second.", disabled=ps["mode"] != "offline replay")
     span = cdf["time"].iloc[-1] - cdf["time"].iloc[0]
@@ -477,11 +479,10 @@ def step_paper(s, prod, cdf, cbadge, fund, demo, now):
 
 # ---------------------------------------------------------------- step 6
 def _drift_trades(demo):
-    live = SS.get("flow_live_trades")
-    use_sim = demo or SS.get("flow_use_sim", False) or live is None or len(live) < C.MIN_TRADES
-    if use_sim:
+    """Live journey: only PAPER trades on REAL Delta prices. SIMULATED data only in the offline Backup demo."""
+    if demo:
         return simdata.drift_scenario(SS["flow_pp"]), "SIMULATED"
-    return live, "PAPER"
+    return SS.get("flow_live_trades"), "PAPER"
 
 
 def step_drift(demo):
@@ -490,9 +491,12 @@ def step_drift(demo):
     pp = SS["flow_pp"]
     live = SS.get("flow_live_trades")
     n_live = 0 if live is None else len(live)
-    SS["flow_use_sim"] = st.toggle(f"Use the SIMULATED drift scenario (paper run has {n_live} trades; drift watch needs "
-                                   f"{C.MIN_TRADES})", value=True if (demo or n_live < C.MIN_TRADES) else SS.get("flow_simtog", False),
-                                   key="flow_simtog", disabled=demo or n_live < C.MIN_TRADES)
+    if not demo and n_live < C.MIN_TRADES:
+        SS["flow_drift"] = None
+        st.warning(f"Drift watch needs at least {C.MIN_TRADES} trades on REAL Delta prices; the paper run has {n_live}. "
+                   "Go to **step 5**, set **Replay the last … days** to the largest value, press **▶ Start**, then "
+                   "**⏭ Jump to end**. No simulated data is used in the live journey.")
+        return
     trades, tb = _drift_trades(demo)
     states, w = drift.watch_series(trades, pp)
     first = SS.get("flow_drift") is None
@@ -778,7 +782,7 @@ def render(demo=False):
         if i in (4, 5, 6):
             return True, ""
         if not SS.get("flow_drift"):
-            return False, "Open step 6 (drift watch) first."
+            return False, f"Step 6 needs {C.MIN_TRADES} paper trades on real prices: run step 5 over more days first."
         return True, ""
 
     if demo:

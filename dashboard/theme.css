@@ -1,0 +1,94 @@
+:root {
+    --dg-canvas: #17191f;
+    --dg-surface: #242831;
+    --dg-border: #3b4350;
+    --dg-text: #f1f3f5;
+    --dg-muted: #aeb6c2;
+    --dg-accent: #ff812f;
+}
+
+.dg-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: clamp(20px, 4vw, 42px);
+    border: 1px solid var(--dg-border);
+    border-radius: 16px;
+    margin-bottom: 16px;
+    background: radial-gradient(ellipse at 90% 0%, #402b20, transparent 66%),
+        linear-gradient(135deg, #22252d, #17191f);
+}
+
+.dg-header h1 {
+    margin: 0;
+    padding: 0;
+    color: var(--dg-text);
+    font-size: clamp(2rem, 5vw, 3.25rem);
+    line-height: 1.15;
+    letter-spacing: -.02em;
+}
+
+.dg-header h1 span { color: var(--dg-accent); }
+.dg-header p { color: var(--dg-muted); }
+.dg-header .dg-header-description { margin: 10px 0 0; max-width: 42ch; }
+.dg-market {
+    margin: 0 0 12px;
+    font-size: .8125rem;
+    letter-spacing: .045em;
+    font-weight: 600;
+}
+.dg-market-summary {
+    flex: 0 0 auto;
+    padding: 16px 18px;
+    border: 1px solid #645040;
+    border-radius: 12px;
+    background: #1b1c21;
+}
+.dg-market-summary p { margin: 0; font-size: .8125rem; }
+.dg-market-summary strong {
+    display: block;
+    margin: 3px 0 9px;
+    color: var(--dg-text);
+    font-size: clamp(1.5rem, 3.2vw, 2rem);
+    line-height: 1.12;
+    font-variant-numeric: tabular-nums;
+}
+.st-key-dg_workspace [data-baseweb="tab-list"] {
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.st-key-dg_workspace [data-baseweb="tab"] {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding-inline: 12px;
+}
+.st-key-dg_workspace [data-baseweb="tab"][aria-selected="true"] {
+    background: #2c261f;
+    border-radius: 8px 8px 0 0;
+}
+.st-key-dg_market_metrics [data-testid="stMetric"] {
+    height: 100%;
+    padding: 13px 15px;
+    border: 1px solid var(--dg-border);
+    border-radius: 10px;
+    background: var(--dg-surface);
+}
+.st-key-dg_market_metrics [data-testid="stMetricValue"] { font-size: clamp(1.1rem, 2vw, 1.55rem); }
+.st-key-dg_market_chart { background: #1c2027; border-radius: 12px; }
+.dg-state,
+[data-testid="stMetricValue"] { font-variant-numeric: tabular-nums; }
+button[data-testid$="Primary"], button[data-testid$="Primary"] * { color: #181310; }
+.stApp :is(button, a, input, select, textarea, [role="tab"]):focus-visible {
+    outline: 2px solid var(--dg-accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+    .dg-header { align-items: flex-start; flex-direction: column; gap: 16px; }
+    .dg-market-summary { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dg-header *, .dg-state, .dg-badge { animation: none !important; transition: none !important; }
+}

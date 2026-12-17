@@ -6,6 +6,7 @@ import pandas as pd
 
 from . import config as C
 from .paper import max_drawdown, simulate
+from dg.labels import fmt
 
 
 def find_windows(history: pd.DataFrame, n=C.STRESS_WINDOWS, days=C.STRESS_WINDOW_DAYS, warmup_h=C.STRESS_WARMUP_H):
@@ -32,8 +33,8 @@ def find_windows(history: pd.DataFrame, n=C.STRESS_WINDOWS, days=C.STRESS_WINDOW
         if all(abs(s - c["i"]) >= w for c in chosen):
             t0, t1 = h["time"].iloc[s], h["time"].iloc[s + w - 1]
             kind = "drop" if drop >= rally else "rally"
-            name = (f"{t0:%d %b %Y} - {t1:%d %b}: BTC fell up to {drop:.0%}, rose up to {rally:.0%} "
-                    f"(net {move:+.0%})")
+            name = (f"{t0:%d %b %Y} - {t1:%d %b}: BTC fell up to {fmt(drop, '.0%')}, rose up to {fmt(rally, '.0%')} "
+                    f"(net {fmt(move, '+.0%')})")
             chosen.append({"i": s, "start": t0, "end": t1, "name": name, "kind": kind, "drop": drop, "rally": rally,
                            "net_move": move})
         if len(chosen) >= n:
@@ -184,8 +185,8 @@ def one_liner(r):
     if r["liquidated"]:
         return f"{r['event']}: LIQUIDATED. The position was force-closed."
     verdict = "made" if r["pnl"] >= 0 else "lost"
-    return (f"{r["event"]}: strategy {verdict} {abs(r['pnl']):,.0f} USD over {r['trades']} trades, "
-            f"worst drawdown {r['max_drawdown']:.1%}, fees {r['fees']:,.0f} USD.")
+    return (f"{r['event']}: strategy {verdict} {fmt(abs(r['pnl']), ',.0f')} USD over {r['trades']} trades, "
+            f"worst drawdown {fmt(r['max_drawdown'], '.1%')}, fees {fmt(r['fees'], ',.0f')} USD.")
 
 
 def iv_to_realised(chain, history, days=14):

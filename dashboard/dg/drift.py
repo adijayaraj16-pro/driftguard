@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from dg.labels import fmt
 
 EPS = 1e-9
 
@@ -51,7 +52,7 @@ def evaluate(net_pnl, recent_n=10, baseline_n=20, drop=0.20):
     wb, wr = win_rate(base), win_rate(recent)
     thr = wb * (1 - drop)
     watch = wb > 0 and wr <= thr + EPS
-    msg = (f"Recent win rate {wr:.0%} vs baseline {wb:.0%} (WATCH at {thr:.0%} or below)"
+    msg = (f"Recent win rate {fmt(wr, '.0%')} vs baseline {fmt(wb, '.0%')} (WATCH at {fmt(thr, '.0%')} or below)"
            + (" -> WATCH: performance has deteriorated" if watch else " -> OK"))
     return DriftResult("WATCH" if watch else "OK", msg, len(x), wb, wr, thr, payoff_ratio(base), payoff_ratio(recent))
 
@@ -139,30 +140,30 @@ def evidence(trades: pd.DataFrame, passport: dict, regime_now: dict | None = Non
         p = p_streak_at_least(len(recent), L, 1 - wr)
         if L >= 3 and p < _C.STREAK_P:
             ev.append({"id": "losing_streak", "strength": 2 if p < 0.01 else 1,
-                       "detail": f"{L} losses in a row; with a {wr:.0%} win rate that happens by chance with p = {p:.3f}."})
+                       "detail": f"{L} losses in a row; with a {fmt(wr, '.0%')} win rate that happens by chance with p = {fmt(p, '.3f')}."})
     mu0, sd0 = b.get("expectancy"), b.get("pnl_std")
     if mu0 is not None and sd0:
         cs = cusum_low(net[-window * 2:], mu0, sd0)
         if cs and cs[-1] >= _C.CUSUM_H:
             ev.append({"id": "pnl_below_normal", "strength": 2 if cs[-1] >= 2 * _C.CUSUM_H else 1,
-                       "detail": f"CUSUM of per-trade P&L below the Passport average = {cs[-1]:.1f} (alarm at {_C.CUSUM_H})."})
+                       "detail": f"CUSUM of per-trade P&L below the Passport average = {fmt(cs[-1], '.1f')} (alarm at {_C.CUSUM_H})."})
     rt = trades.tail(window)
     gp = float(rt.loc[rt["market"] > 0, "market"].sum())
     cost = float(rt["fees"].sum() + rt["funding"].clip(lower=0).sum() - rt["slippage"].sum())
     fs0 = b.get("fee_share")
     if fs0 is not None and gp > 0 and cost / gp > max(2 * fs0, fs0 + 0.2):
-        ev.append({"id": "fees_rising", "strength": 1, "detail": f"Costs take {cost / gp:.0%} of gross profit (Passport: {fs0:.0%})."})
+        ev.append({"id": "fees_rising", "strength": 1, "detail": f"Costs take {fmt(cost / gp, '.0%')} of gross profit (Passport: {fmt(fs0, '.0%')})."})
     al0 = b.get("avg_loss")
     losses = rt.loc[rt["net"] <= 0, "net"]
     if al0 and len(losses) >= 3 and losses.mean() < 1.5 * al0:
         ev.append({"id": "loss_size_up", "strength": 1,
-                   "detail": f"Average loss {losses.mean():,.0f} USD vs {al0:,.0f} USD in the Passport."})
+                   "detail": f"Average loss {fmt(losses.mean(), ',.0f')} USD vs {fmt(al0, ',.0f')} USD in the Passport."})
     tpd0 = b.get("trades_per_day")
     if tpd0 and len(rt) >= 5:
         span = (pd.Timestamp(rt["exit_time"].iloc[-1]) - pd.Timestamp(rt["entry_time"].iloc[0])).total_seconds() / 86400
         if span > 0 and len(rt) / span > 2 * tpd0:
             ev.append({"id": "frequency_up", "strength": 1,
-                       "detail": f"{len(rt) / span:.1f} trades/day vs {tpd0:.1f} in the Passport."})
+                       "detail": f"{fmt(len(rt) / span, '.1f')} trades/day vs {fmt(tpd0, '.1f')} in the Passport."})
     if regime_now and regime_now.get("trend") != passport["designed_for_regime"]["trend"]:
         ev.append({"id": "regime_changed", "strength": 1,
                    "detail": f"Built for {passport['designed_for_regime']['label']}; market now {regime_now['label']}."})

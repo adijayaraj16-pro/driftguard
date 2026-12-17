@@ -78,3 +78,34 @@ def test_send_click_is_logged_as_order(monkeypatch, tmp_path):
     assert sent and sent[-1][1] is True                               # only the click sends, with confirmed=True
     o = [e for e in journal.read(flow_ui.JPATH) if e["stage"] == "ORDER"][-1]
     assert o["decision"] == "SENT" and "99" in o["action"] and "buy 1 BTCUSD" in o["detected"]
+
+
+def test_fmt_missing_values_show_a_dash():
+    from dg.labels import fmt
+    assert fmt(None, ".0%") == "—" and fmt(float("nan"), ",.2f") == "—" and fmt("x", ".1f") == "—"
+    assert fmt(0.5, ".0%") == "50%" and fmt(1234.5, ",.1f") == "1,234.5"
+
+
+def test_passport_with_zero_trades_does_not_crash(monkeypatch, tmp_path):
+    """Step 3 on a strategy that never trades: win rate etc. are None, the page shows dashes, no exception."""
+    from streamlit.testing.v1 import AppTest
+    import flow_ui
+    from dg import passport
+    monkeypatch.setenv("DG_OFFLINE", "1")
+    monkeypatch.setattr(flow_ui, "JPATH", str(tmp_path / "journal.jsonl"))
+    real = passport.build
+    def no_trades(*a, **k):
+        pp, extra = real(*a, **k)
+        pp["baseline"].update(trades=0, trades_per_day=0.0, win_rate=None, avg_win=None, avg_loss=None,
+                              expectancy=None, fee_share=None)
+        return pp, extra
+    monkeypatch.setattr(passport, "build", no_trades)
+    at = AppTest.from_file(APP, default_timeout=600)
+    at.session_state["flow_step"] = 3
+    at.run()
+    [b for b in at.button if (b.key or "") == "flow_mkpp"][0].click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    for step in (4, 5, 6, 7, 8):
+        at.session_state["flow_step"] = step
+        at.run()
+        assert not at.exception, (step, [e.value for e in at.exception])

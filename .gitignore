@@ -27,8 +27,8 @@ data/journal.jsonl
 demo_screens/
 demo_video/
 live/
-out/
-out_delta/
+out/*
+out_delta/*
 out_console.txt
 out_delta_console.txt
 out_engine/
@@ -47,3 +47,5 @@ docs/
 data/delta_trades_monthly_cache/
 passports/
 /futures-trades-monthly-*.zip
+!out/regimes.csv
+!out_delta/regimes.csv

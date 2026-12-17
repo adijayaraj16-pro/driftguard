@@ -1,5 +1,6 @@
 """Loss attribution: market move, slippage, fees, funding. Components sum EXACTLY to net P&L."""
 import pandas as pd
+from dg.labels import fmt
 
 PARTS = ["market", "slippage", "fees", "funding"]
 DIAL_FOR = {"market": ("entry signal / regime", "the market moved against the position"),
@@ -46,13 +47,13 @@ def sentence(contrib: dict, passport=None, recent_tpd=None):
     """Deterministic template (the mandatory fallback for the AI explanation)."""
     net = contrib["net"]
     if net >= 0:
-        return f"No loss here: net {net:+,.2f} USD."
+        return f"No loss here: net {fmt(net, '+,.2f')} USD."
     cause = main_cause(contrib)
-    parts = ", ".join(f"{k} {contrib[k]:+,.2f}" for k in PARTS)
-    s = f"Lost {abs(net):,.2f} USD ({parts} USD). The biggest part was {cause}: {DIAL_FOR[cause][1]}."
+    parts = ", ".join(f"{k} {fmt(contrib[k], '+,.2f')}" for k in PARTS)
+    s = f"Lost {fmt(abs(net), ',.2f')} USD ({parts} USD). The biggest part was {cause}: {DIAL_FOR[cause][1]}."
     if cause == "fees" and passport and recent_tpd and passport["baseline"].get("trades_per_day"):
         ratio = recent_tpd / passport["baseline"]["trades_per_day"]
         if ratio > 1.5:
-            s += f" You are trading {ratio:.1f}x more often than the Passport expects."
+            s += f" You are trading {fmt(ratio, '.1f')}x more often than the Passport expects."
     s += f" Dial to look at: {DIAL_FOR[cause][0]}."
     return s

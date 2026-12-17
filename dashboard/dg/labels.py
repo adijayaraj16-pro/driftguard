@@ -1,4 +1,5 @@
 """Source badges and glossary. Every number on screen carries one of these."""
+import math
 REAL, PAPER, SIMULATED, ESTIMATE = "REAL", "PAPER", "SIMULATED", "ESTIMATE"
 BADGE_COLORS = {REAL: ("#0e3b2e", "#34d399"), PAPER: ("#3a2a0c", "#fbbf24"),
                 SIMULATED: ("#3b1d4a", "#d8b4fe"), ESTIMATE: ("#1e2a44", "#93c5fd")}
@@ -26,3 +27,13 @@ def badge_html(kind, text=None):
     t = text or kind
     return (f"<span title='{BADGE_HELP[kind]}' style='background:{bg};color:{fg};border:1px solid {fg};"
             f"border-radius:6px;padding:1px 7px;font-size:.72rem;font-weight:700;letter-spacing:.04em'>{t}</span>")
+
+
+def fmt(v, spec, missing="—"):
+    """Format a number for display; a missing value (None, NaN, text) shows as a dash instead of crashing the page."""
+    try:
+        if v is None or (isinstance(v, float) and math.isnan(v)):
+            return missing
+        return format(v, spec)
+    except (TypeError, ValueError):
+        return missing

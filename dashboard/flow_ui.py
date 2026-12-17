@@ -3,6 +3,7 @@ The 8-step DriftGuard flow (Streamlit UI only; all logic lives in dg/).
 Build -> Dial feedback -> Passport -> Crash stress test -> Live paper run -> Drift watch -> Explain why -> Advice
 """
 import json
+import math
 import time
 
 import pandas as pd
@@ -13,7 +14,7 @@ import os
 
 from dg import journal
 from dg import advice, orders, attribution, config as C, data, drift, feedback, llm, paper, passport, simdata, spec, stress
-from dg.labels import BANNER, GLOSSARY, STRESS_NOTE, badge_html
+from dg.labels import fmt, BANNER, GLOSSARY, STRESS_NOTE, badge_html
 
 STEPS = ["1 Build", "2 Dial feedback", "3 Passport", "4 Crash test", "5 Live paper run", "6 Drift watch",
          "7 Explain why", "8 Advice"]
@@ -263,8 +264,8 @@ def step_passport(s, prod, cdf, cbadge, fund, hist, now, demo=False):
             had = SS.get("flow_pp") is not None
             SS["flow_pp"], SS["flow_baseline"] = pp, pp["baseline"]
             bl = pp["baseline"]
-            _log("SETUP", f"Built strategy: {s.direction}, leverage {s.leverage:g}x, timeframe {s.timeframe}",
-                 f"Passport on {cbadge} prices: {bl.get('trades') or 0} trades, win rate {(bl.get('win_rate') or 0):.0%}, {(bl.get('trades_per_day') or 0):.2f} trades/day",
+            _log("SETUP", f"Built strategy: {s.direction}, leverage {fmt(s.leverage, 'g')}x, timeframe {s.timeframe}",
+                 f"Passport on {cbadge} prices: {bl.get('trades') or 0} trades, win rate {fmt((bl.get('win_rate') or 0), '.0%')}, {fmt((bl.get('trades_per_day') or 0), '.2f')} trades/day",
                  "Baseline saved", "Drift is measured against this snapshot.", f"Passport {path.name}")
             SS["flow_saved_msg"] = f"Saved {path.name}"
     if SS.get("flow_saved_msg"):
@@ -279,21 +280,21 @@ def step_passport(s, prod, cdf, cbadge, fund, hist, now, demo=False):
     md(f"Prices {B(pp['window']['prices_badge'])} · trades {B('PAPER')} · funding {B(pp['funding_badge'])} · "
        f"window {pp['window']['start'][:10]} → {pp['window']['end'][:10]} ({pp['window']['days']} days, {pp['window']['timeframe']})")
     a, bb, c, d = st.columns(4)
-    a.metric("Built for", r["trend"].title(), r["vol"], delta_color="off", help=f"Trend strength (efficiency ratio, {r['window_bars']} bars) {r['trend_strength']:.2f}; "
-                                           f"7-day vol {r['vol_ann']:.0%} = percentile {r['vol_percentile']:.0%}")
-    bb.metric("Trades / day", f"{b['trades_per_day']:.2f}")
-    c.metric("Win rate", "—" if b["win_rate"] is None else f"{b['win_rate']:.0%}")
-    d.metric("Fees+funding share", "—" if b["fee_share"] is None else f"{b['fee_share']:.0%}")
+    a.metric("Built for", r["trend"].title(), r["vol"], delta_color="off", help=f"Trend strength (efficiency ratio, {r['window_bars']} bars) {fmt(r['trend_strength'], '.2f')}; "
+                                           f"7-day vol {fmt(r['vol_ann'], '.0%')} = percentile {fmt(r['vol_percentile'], '.0%')}")
+    bb.metric("Trades / day", f"{fmt(b['trades_per_day'], '.2f')}")
+    c.metric("Win rate", "—" if b["win_rate"] is None else f"{fmt(b['win_rate'], '.0%')}")
+    d.metric("Fees+funding share", "—" if b["fee_share"] is None else f"{fmt(b['fee_share'], '.0%')}")
     a, bb, c, d = st.columns(4)
-    a.metric("Avg win", "—" if b["avg_win"] is None else f"{b['avg_win']:,.2f} USD")
-    bb.metric("Avg loss", "—" if b["avg_loss"] is None else f"{b['avg_loss']:,.2f} USD")
-    c.metric("Expectancy / trade", "—" if b["expectancy"] is None else f"{b['expectancy']:+,.2f} USD")
-    d.metric("Max drawdown", f"{pp['max_drawdown']:.1%}")
+    a.metric("Avg win", "—" if b["avg_win"] is None else f"{fmt(b['avg_win'], ',.2f')} USD")
+    bb.metric("Avg loss", "—" if b["avg_loss"] is None else f"{fmt(b['avg_loss'], ',.2f')} USD")
+    c.metric("Expectancy / trade", "—" if b["expectancy"] is None else f"{fmt(b['expectancy'], '+,.2f')} USD")
+    d.metric("Max drawdown", f"{fmt(pp['max_drawdown'], '.1%')}")
     md(f"All figures above: {B('PAPER')} (pretend trades on {B(pp['window']['prices_badge'])} prices).")
     if pp["confidence"] == "low":
         st.warning(f"Low confidence: only {b['trades']} baseline trades (< {C.MIN_TRADES}). Saved anyway.")
-    st.caption(f"Guardrails: max daily loss {pp['guardrails']['max_daily_loss']:.0%}, max {pp['guardrails']['max_trades_day']} "
-               f"trades/day, size cap {pp['guardrails']['size_cap_notional']:,.0f} USD. Spec hash {pp['spec_hash']}.")
+    st.caption(f"Guardrails: max daily loss {fmt(pp['guardrails']['max_daily_loss'], '.0%')}, max {pp['guardrails']['max_trades_day']} "
+               f"trades/day, size cap {fmt(pp['guardrails']['size_cap_notional'], ',.0f')} USD. Spec hash {pp['spec_hash']}.")
     why("Without a 'normal', a losing week can't be told apart from a broken strategy. The Passport is that normal.")
 
 
@@ -335,14 +336,14 @@ def step_stress(s, prod, hist, hsrc, fund, demo=False):
     if len(rows) < 3:
         st.warning(f"Only {len(rows)} stress windows exist in the available data.")
     a, b = st.columns([1, 2])
-    a.metric("Strength Score", "—" if sc["score"] is None else f"{sc['score']:.0f} / 100")
+    a.metric("Strength Score", "—" if sc["score"] is None else f"{fmt(sc['score'], '.0f')} / 100")
     a.caption(f"{B('ESTIMATE')} heuristic", unsafe_allow_html=True)
     b.markdown("**Formula:** `100 - (40 x dd_term + 30 x loss_event_share + 30 x fee_loss_term)`, clamped to 0-100")
-    b.markdown(f"- dd_term = min(worst drawdown {sc['worst_drawdown']:.1%} / {C.SCORE_DD_CAP:.0%}, 1)"
-               f"{' = 1 (a liquidation happened)' if sc['dd_term'] == 1 and any(r['liquidated'] for r in rows) else ''} → **{sc['dd_term']:.2f}**\n"
-               f"- loss_event_share = losing windows / windows → **{sc['loss_event_share']:.2f}**\n"
-               f"- fee_loss_term = costs {sc['costs']:,.0f} / (|total P&L| {sc['abs_total_pnl']:,.0f} + costs) → **{sc['fee_loss_term']:.2f}**")
-    tab = pd.DataFrame([{"Window": r["event"], "Candles": r.get("resolution", "1h"), "P&L (USD)": round(r["pnl"], 2), "Max drawdown": f"{r['max_drawdown']:.1%}",
+    b.markdown(f"- dd_term = min(worst drawdown {fmt(sc['worst_drawdown'], '.1%')} / {fmt(C.SCORE_DD_CAP, '.0%')}, 1)"
+               f"{' = 1 (a liquidation happened)' if sc['dd_term'] == 1 and any(r['liquidated'] for r in rows) else ''} → **{fmt(sc['dd_term'], '.2f')}**\n"
+               f"- loss_event_share = losing windows / windows → **{fmt(sc['loss_event_share'], '.2f')}**\n"
+               f"- fee_loss_term = costs {fmt(sc['costs'], ',.0f')} / (|total P&L| {fmt(sc['abs_total_pnl'], ',.0f')} + costs) → **{fmt(sc['fee_loss_term'], '.2f')}**")
+    tab = pd.DataFrame([{"Window": r["event"], "Candles": r.get("resolution", "1h"), "P&L (USD)": round(r["pnl"], 2), "Max drawdown": f"{fmt(r['max_drawdown'], '.1%')}",
                          "Trades": r["trades"], "Fees": round(r["fees"], 2), "Funding": round(r["funding"], 2),
                          "Liquidated": "YES" if r["liquidated"] else "no", "Worst trade": round(r["worst_trade"], 2)}
                         for r in rows])
@@ -363,16 +364,16 @@ def step_stress(s, prod, hist, hsrc, fund, demo=False):
                        xaxis_title="hours into window", yaxis_title="drawdown %", paper_bgcolor="#0b1220", plot_bgcolor="#0b1220")
     st.plotly_chart(fig2, width="stretch", key="stress_dd")
     for r in rows:
-        st.markdown("- " + stress.one_liner(r) + (f" Options leg: {r['options_pnl']:+,.0f} USD, worst point "
-                                                  f"{r['options_worst']:+,.0f} USD (SIMULATED pricing at {r['options_vol']:.0%} vol)."
+        st.markdown("- " + stress.one_liner(r) + (f" Options leg: {fmt(r['options_pnl'], '+,.0f')} USD, worst point "
+                                                  f"{fmt(r['options_worst'], '+,.0f')} USD (SIMULATED pricing at {fmt(r['options_vol'], '.0%')} vol)."
                                                   if "options_pnl" in r else ""))
     if res.get("ivr"):
         ratio, atm, rv = res["ivr"]
-        md(f"Options vol per window = BTC's realised vol before the window x {ratio:.2f}. The {ratio:.2f} is today's "
-           f"at-the-money IV on Delta ({atm:.0%}, {B('REAL')}) / BTC's 14-day realised vol ({rv:.0%}, {B('REAL')}). "
+        md(f"Options vol per window = BTC's realised vol before the window x {fmt(ratio, '.2f')}. The {fmt(ratio, '.2f')} is today's "
+           f"at-the-money IV on Delta ({fmt(atm, '.0%')}, {B('REAL')}) / BTC's 14-day realised vol ({fmt(rv, '.0%')}, {B('REAL')}). "
            f"Result: {B('ESTIMATE')}. Delta does not publish historical option prices for expired contracts here.")
-    st.caption(f"Finished in {res['secs']:.1f} s. Same fee ({prod['taker_fee']:.2%} taker) and slippage "
-               f"({C.DEFAULT_SLIPPAGE:.2%}/side, {B('ESTIMATE')}) as the paper run.", unsafe_allow_html=True)
+    st.caption(f"Finished in {fmt(res['secs'], '.1f')} s. Same fee ({fmt(prod['taker_fee'], '.2%')} taker) and slippage "
+               f"({fmt(C.DEFAULT_SLIPPAGE, '.2%')}/side, {B('ESTIMATE')}) as the paper run.", unsafe_allow_html=True)
     why("Backtests average over calm and wild periods. Strategies usually die in the wild ones; this shows "
         "what your dials do there, with liquidation checked candle by candle.")
 
@@ -478,15 +479,15 @@ def step_paper(s, prod, cdf, cbadge, fund, demo, now):
             st.warning(ps["stopped"])
         a, b, c, d = st.columns(4)
         last_eq = float(eq["equity"].iloc[-1]) if len(eq) else s.account
-        a.metric("Equity", f"{last_eq:,.2f} USD", f"{last_eq - s.account:+,.2f}")
+        a.metric("Equity", f"{fmt(last_eq, ',.2f')} USD", f"{fmt(last_eq - s.account, '+,.2f')}")
         b.metric("Closed trades", len(r.trades))
-        c.metric("Running drawdown", f"{paper.max_drawdown(eq['equity']) if len(eq) else 0:.1%}")
-        d.metric("Fees / funding", f"{r.trades['fees'].sum() if len(r.trades) else 0:,.2f} / "
-                                   f"{r.trades['funding'].sum() if len(r.trades) else 0:,.2f}")
+        c.metric("Running drawdown", f"{fmt(paper.max_drawdown(eq['equity']) if len(eq) else 0, '.1%')}")
+        d.metric("Fees / funding", f"{fmt(r.trades['fees'].sum() if len(r.trades) else 0, ',.2f')} / "
+                                   f"{fmt(r.trades['funding'].sum() if len(r.trades) else 0, ',.2f')}")
         if r.open_position:
             op = r.open_position
-            st.markdown(f"**Open position:** {op['side']} {op['contracts']} contracts from {op['entry']:,.1f} · "
-                        f"unrealised {op['unrealised']:+,.2f} USD · liquidation ≈ {op['liq']:,.0f} {B('ESTIMATE')}",
+            st.markdown(f"**Open position:** {op['side']} {op['contracts']} contracts from {fmt(op['entry'], ',.1f')} · "
+                        f"unrealised {fmt(op['unrealised'], '+,.2f')} USD · liquidation ≈ {fmt(op['liq'], ',.0f')} {B('ESTIMATE')}",
                         unsafe_allow_html=True)
         if len(eq):
             fig = go.Figure(go.Scatter(x=eq["time"], y=eq["equity"], mode="lines", line=dict(color="#fd7d02")))
@@ -594,9 +595,9 @@ def step_explain():
     tot = attribution.total(losers.tail(C.DRIFT_WINDOW))
     a, b, c, d, e = st.columns(5)
     for col, k in zip((a, b, c, d), attribution.PARTS):
-        col.metric(k.title(), f"{tot[k]:+,.2f}")
-    e.metric("= Total loss", f"{tot['net']:+,.2f}", help=f"rounding residual {tot['rounding']:+.2e}")
-    md(f"{B(tb)} · rounding residual {tot['rounding']:+.2e} USD")
+        col.metric(k.title(), f"{fmt(tot[k], '+,.2f')}")
+    e.metric("= Total loss", f"{fmt(tot['net'], '+,.2f')}", help=f"rounding residual {fmt(tot['rounding'], '+.2e')}")
+    md(f"{B(tb)} · rounding residual {fmt(tot['rounding'], '+.2e')} USD")
     cause = attribution.main_cause(tot) or "market"
     span = (pd.Timestamp(trades["exit_time"].iloc[-1]) - pd.Timestamp(trades["entry_time"].iloc[-C.DRIFT_WINDOW])).total_seconds() / 86400
     tpd = C.DRIFT_WINDOW / span if span > 0 else None
@@ -637,6 +638,8 @@ def _demo_account_positions():
         return None, "no open BTCUSD position on the Delta Demo account"
     except Exception as e:  # noqa: BLE001
         return None, f"could not read the Delta Demo account ({type(e).__name__})"
+
+
 
 
 JPATH = journal.path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -741,7 +744,7 @@ def step_guard(s, prod, cdf, cbadge, state):
     sources = ["Enter a position"] + (["Paper run open position"] if paper_pos else []) + (["My Delta Demo account"] if live_pos else [])
     a, b = st.columns([1, 2])
     src = a.radio("Position", sources, key="guard_src")
-    b.caption(f"Delta Demo account: {live_src}. Price now {price:,.1f} ({cbadge}).")
+    b.caption(f"Delta Demo account: {live_src}. Price now {fmt(price, ',.1f')} ({cbadge}).")
     base = live_pos if src == "My Delta Demo account" else paper_pos if src == "Paper run open position" else \
         {"side": "long", "contracts": max(1, int(round(s.notional / (prod["contract_value"] * price)))), "price": price,
          "leverage": float(s.leverage)}
@@ -764,29 +767,29 @@ def step_guard(s, prod, cdf, cbadge, state):
            f"Resize order ready: {g['tickets'][0]['body']['side']} {g['tickets'][0]['body']['size']} reduce-only"
            if g["tickets"] else "Resize advised") + (f" · hedge ready: buy {g['hedge']['ticket']['body']['size']} "
                                                      f"{g['hedge']['symbol']}" if g.get("hedge") else "")
-    _log("IN-TRADE", f"Holds {side} {n} contracts at {lev:g}x, account {acct:,.0f} USD, risk limit {lim:.1%}",
-         f"{conf:.0%} loss over {hz} h ≈ {r['loss']:,.0f} USD (limit {g['limit']:,.0f}); liquidation {r['liq_distance']:.1%} away; drift {dstate}",
+    _log("IN-TRADE", f"Holds {side} {n} contracts at {fmt(lev, 'g')}x, account {fmt(acct, ',.0f')} USD, risk limit {fmt(lim, '.1%')}",
+         f"{fmt(conf, '.0%')} loss over {hz} h ≈ {fmt(r['loss'], ',.0f')} USD (limit {fmt(g['limit'], ',.0f')}); liquidation {fmt(r['liq_distance'], '.1%')} away; drift {dstate}",
          g["action"] + ("" if g["action"] == "OK" else f": keep {g['keep']} of {n}"), " ".join(g["reasons"]) or "Within limit",
          act, key=(side, n, lev, acct, lim, hz, conf, dstate, g["action"], g["keep"]))
     col = {"OK": "#22c55e", "RESIZE": "#f59e0b"}[g["action"]]
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Position size", f"{r['notional']:,.0f} USD")
-    m2.metric(f"Est. {conf:.0%} loss in {hz} h", f"{r['loss']:,.0f} USD", f"limit {g['limit']:,.0f}", delta_color="off")
-    m3.metric("Move used", f"{r['move']:.2%}", help=f"{orders.Z[conf]} x hourly vol {r['vol_h']:.3%} x sqrt({hz})")
-    m4.metric("Liquidation distance", f"{r['liq_distance']:.1%}")
+    m1.metric("Position size", f"{fmt(r['notional'], ',.0f')} USD")
+    m2.metric(f"Est. {fmt(conf, '.0%')} loss in {hz} h", f"{fmt(r['loss'], ',.0f')} USD", f"limit {fmt(g['limit'], ',.0f')}", delta_color="off")
+    m3.metric("Move used", f"{fmt(r['move'], '.2%')}", help=f"{orders.Z[conf]} x hourly vol {fmt(r['vol_h'], '.3%')} x sqrt({hz})")
+    m4.metric("Liquidation distance", f"{fmt(r['liq_distance'], '.1%')}")
     md(f"{B('ESTIMATE')} risk from BTC's realised volatility ({B(cbadge)} candles) · drift state <b>{dstate}</b>")
     md(f"<div style='border:2px solid {col};border-radius:10px;padding:10px 14px;margin:8px 0'>"
        f"<b style='color:{col};font-size:1.2rem'>Decision: {g['action']}</b>"
        + ("" if g["action"] == "OK" else f" · keep {g['keep']} of {n} contracts") + "<br>"
        + "<br>".join(f"• {x}" for x in g["reasons"]) + "</div>")
     if g["risk_after"]:
-        st.caption(f"After the cut: estimated loss {g['risk_after']['loss']:,.0f} USD (limit {g['limit']:,.0f}).")
+        st.caption(f"After the cut: estimated loss {fmt(g['risk_after']['loss'], ',.0f')} USD (limit {fmt(g['limit'], ',.0f')}).")
     for t in g["tickets"]:
         show_ticket(t, "Resize order")
     if g["hedge"]:
         h = g["hedge"]
-        show_ticket(h["ticket"], f"Hedge alternative: {h['symbol']} (REAL contract, mark {h['mark']:,.1f}, IV {h['iv']:.0%}, "
-                                 f"cost about {h['cost']:,.0f} USD)")
+        show_ticket(h["ticket"], f"Hedge alternative: {h['symbol']} (REAL contract, mark {fmt(h['mark'], ',.1f')}, IV {fmt(h['iv'], '.0%')}, "
+                                 f"cost about {fmt(h['cost'], ',.0f')} USD)")
     st.markdown("### Pre-trade gate: try a new order")
     st.caption("Type the order a trader is about to send. DriftGuard answers ALLOW, RESIZE or BLOCK before it goes out.")
     c1, c2, c3 = st.columns(3)
@@ -795,7 +798,7 @@ def step_guard(s, prod, cdf, cbadge, state):
     olev = c3.number_input("New order leverage", 1.0, float(prod["max_leverage"]), float(lev), 1.0, key="gate_lev")
     gt = orders.gate({"side": oside, "contracts": on, "price": price, "leverage": olev}, pos, prod, cdf, acct, lim, dstate,
                      horizon_h=hz, conf=conf)
-    _log("PRE-TRADE", f"Tries to {oside} {on} contracts at {olev:g}x", f"Open risk vs limit {lim:.1%}; drift {dstate}",
+    _log("PRE-TRADE", f"Tries to {oside} {on} contracts at {fmt(olev, 'g')}x", f"Open risk vs limit {fmt(lim, '.1%')}; drift {dstate}",
          f"{gt['decision']} ({gt['size']} contracts)", gt["reason"],
          "Order ticket ready to send" if gt["ticket"] else "Order stopped before it reached Delta",
          key=(oside, on, olev, n, side, lim, dstate, gt["decision"], gt["size"]))
@@ -817,10 +820,10 @@ def step_advice(s=None, prod=None, cdf=None, cbadge=None):
     ok, why_txt = advice.shadow_recovered(dd["trades"], pp)
     size, msg = advice.recommend(state, ok)
     a, b = st.columns([1, 2])
-    a.metric("Suggested size", f"{size:.0%}")
+    a.metric("Suggested size", f"{fmt(size, '.0%')}")
     a.markdown(B("ESTIMATE", "rule-based"), unsafe_allow_html=True)
     b.markdown(f"**{msg}**")
-    b.markdown("Ladder: " + " → ".join(f"**{x:.0%}**" if abs(x - size) < 1e-9 else f"{x:.0%}" for x in C.LADDER))
+    b.markdown("Ladder: " + " → ".join(f"**{fmt(x, '.0%')}**" if abs(x - size) < 1e-9 else f"{fmt(x, '.0%')}" for x in C.LADDER))
     b.caption(f"Return to 100% rule: {why_txt}")
     if state in ("HEALTHY", "NOT ENOUGH DATA"):
         st.success("Nothing to advise: HEALTHY." if state == "HEALTHY" else "Not enough trades yet to advise.")
@@ -831,7 +834,7 @@ def step_advice(s=None, prod=None, cdf=None, cbadge=None):
     log = SS.setdefault("flow_choices", [])
     reason = st.text_input("Your reason (optional)", key="flow_reason", placeholder="e.g. market too wild this week")
     c1, c2, c3 = st.columns(3)
-    for col, (lbl, choice) in zip((c1, c2, c3), (("Reduce size", f"reduce to {size if size < 1 else C.LADDER[1]:.0%}"),
+    for col, (lbl, choice) in zip((c1, c2, c3), (("Reduce size", f"reduce to {fmt(size if size < 1 else C.LADDER[1], '.0%')}"),
                                                   ("Pause", "pause"), ("Keep going", "keep going (100%)"))):
         if col.button(lbl, key=f"flow_choice_{choice}", width="stretch"):
             advice.log_choice(log, choice, reason, state, pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M:%S UTC"))

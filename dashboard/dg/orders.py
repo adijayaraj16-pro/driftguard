@@ -13,6 +13,7 @@ import pandas as pd
 
 from . import config as C
 from .paper import liquidation_distance
+from dg.labels import fmt
 
 ORDER_ENDPOINT = "/v2/orders"          # Delta: place order (POST, signed). Sent only by the trader.
 Z = {0.95: 1.645, 0.99: 2.326}
@@ -23,7 +24,7 @@ def ticket(symbol, side, size, order_type="market_order", limit_price=None, redu
     body = {"product_symbol": symbol, "size": int(size), "side": side, "order_type": order_type,
             "reduce_only": bool(reduce_only), "client_order_id": f"dg-{uuid.uuid4().hex[:12]}"}
     if order_type == "limit_order" and limit_price is not None:
-        body["limit_price"] = f"{limit_price:.1f}"
+        body["limit_price"] = f"{fmt(limit_price, '.1f')}"
         body["time_in_force"] = "gtc"
     return {"endpoint": ORDER_ENDPOINT, "verb": "post", "body": body, "why": why}
 
@@ -60,13 +61,13 @@ def guard(position, product, candles, account, risk_limit_pct, drift_state="HEAL
     keep_risk = n if r["loss"] <= 0 else int(n * min(1.0, limit / r["loss"]))
     keep = min(keep_risk, int(n * ladder))
     if r["loss"] > limit:
-        reasons.append(f"Estimated {conf:.0%} loss over {horizon_h} h is {r['loss']:,.0f} USD, above your limit of "
-                       f"{limit:,.0f} USD ({risk_limit_pct:.1%} of {account:,.0f}).")
+        reasons.append(f"Estimated {fmt(conf, '.0%')} loss over {horizon_h} h is {fmt(r['loss'], ',.0f')} USD, above your limit of "
+                       f"{fmt(limit, ',.0f')} USD ({fmt(risk_limit_pct, '.1%')} of {fmt(account, ',.0f')}).")
     if r["liq_hit"]:
-        reasons.append(f"A {r['move']:.1%} move would reach liquidation ({r['liq_distance']:.1%} away at "
-                       f"{position['leverage']:g}x).")
+        reasons.append(f"A {fmt(r['move'], '.1%')} move would reach liquidation ({fmt(r['liq_distance'], '.1%')} away at "
+                       f"{fmt(position['leverage'], 'g')}x).")
     if ladder < 1:
-        reasons.append(f"Drift watch says {drift_state}: size ladder is {ladder:.0%}.")
+        reasons.append(f"Drift watch says {drift_state}: size ladder is {fmt(ladder, '.0%')}.")
     action = "OK"
     close_side = "sell" if position["side"] == "long" else "buy"
     if keep < n:
@@ -85,11 +86,11 @@ def guard(position, product, candles, account, risk_limit_pct, drift_state="HEAL
             hedge = {"symbol": c["symbol"], "strike": c["strike"], "mark": c["mark_price"], "iv": c["mark_iv"],
                      "contracts": qty, "cost": qty * product["contract_value"] * c["mark_price"],
                      "ticket": ticket(c["symbol"], "buy", qty, "limit_order", c["ask"] or c["mark_price"],
-                                      why=f"Alternative: keep {keep} contracts and buy {kind}s at {c['strike']:,.0f} "
+                                      why=f"Alternative: keep {keep} contracts and buy {kind}s at {fmt(c['strike'], ',.0f')} "
                                           f"to cap the loss.")}
     if not reasons:
-        reasons.append(f"Estimated {conf:.0%} loss over {horizon_h} h is {r['loss']:,.0f} USD, inside your limit of "
-                       f"{limit:,.0f} USD. No action.")
+        reasons.append(f"Estimated {fmt(conf, '.0%')} loss over {horizon_h} h is {fmt(r['loss'], ',.0f')} USD, inside your limit of "
+                       f"{fmt(limit, ',.0f')} USD. No action.")
     after = dict(position, contracts=keep)
     return {"action": action, "keep": keep, "risk": r, "limit": limit, "reasons": reasons, "tickets": tickets,
             "hedge": hedge, "risk_after": risk(after, product, candles, horizon_h, conf) if keep else None}
@@ -108,7 +109,7 @@ def gate(new_order, position, product, candles, account, risk_limit_pct, drift_s
         return {"decision": "BLOCK", "size": 0, "reason": "Drift watch is ALERT: no new risk until the shadow copy "
                                                            "recovers. Only reduce-only orders pass.", "ticket": None}
     if max_daily_loss_pct > 0 and daily_loss >= max_daily_loss_pct * account:
-        return {"decision": "BLOCK", "size": 0, "reason": f"Daily loss limit reached ({daily_loss:,.0f} USD).",
+        return {"decision": "BLOCK", "size": 0, "reason": f"Daily loss limit reached ({fmt(daily_loss, ',.0f')} USD).",
                 "ticket": None}
     limit = risk_limit_pct * account
     unit = risk({"side": side, "contracts": 1, "price": new_order["price"], "leverage": new_order["leverage"]},
@@ -118,11 +119,11 @@ def gate(new_order, position, product, candles, account, risk_limit_pct, drift_s
     ladder = C.LADDER[1] if drift_state == "WATCH" else 1.0
     allowed = min(new_order["contracts"], int(room), int(new_order["contracts"] * ladder) if ladder < 1 else new_order["contracts"])
     if allowed <= 0:
-        return {"decision": "BLOCK", "size": 0, "reason": f"Your open risk already uses the {limit:,.0f} USD limit.",
+        return {"decision": "BLOCK", "size": 0, "reason": f"Your open risk already uses the {fmt(limit, ',.0f')} USD limit.",
                 "ticket": None}
     if allowed < new_order["contracts"]:
-        why = (f"Drift watch is WATCH: size ladder {ladder:.0%}." if ladder < 1 and allowed == int(new_order['contracts'] * ladder)
-               else f"Only {allowed} contracts fit inside the {limit:,.0f} USD risk limit.")
+        why = (f"Drift watch is WATCH: size ladder {fmt(ladder, '.0%')}." if ladder < 1 and allowed == int(new_order['contracts'] * ladder)
+               else f"Only {allowed} contracts fit inside the {fmt(limit, ',.0f')} USD risk limit.")
         return {"decision": "RESIZE", "size": allowed, "reason": why,
                 "ticket": ticket(product["symbol"], new_order["side"], allowed, why=why)}
     return {"decision": "ALLOW", "size": allowed, "reason": "Fits your risk limit and drift state.",

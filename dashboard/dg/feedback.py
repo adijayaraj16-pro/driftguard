@@ -4,6 +4,7 @@ import pandas as pd
 
 from . import config as C
 from .paper import liquidation_distance
+from dg.labels import fmt
 
 
 def daily_range(candles: pd.DataFrame, days=30):
@@ -30,29 +31,29 @@ def dial_feedback(spec, product, candles=None, baseline=None):
     mm = product["maintenance_margin"]
     ld = liquidation_distance(spec.leverage, mm)
     out.append({"title": "Liquidation distance", "value": ld, "badge": "ESTIMATE",
-                "text": f"At {spec.leverage:g}x, a move of about {ld:.1%} against you liquidates the position.",
-                "formula": f"1 / leverage - maintenance margin = 1/{spec.leverage:g} - {mm:.2%} = {ld:.2%} "
+                "text": f"At {fmt(spec.leverage, 'g')}x, a move of about {fmt(ld, '.1%')} against you liquidates the position.",
+                "formula": f"1 / leverage - maintenance margin = 1/{fmt(spec.leverage, 'g')} - {fmt(mm, '.2%')} = {fmt(ld, '.2%')} "
                            "(ignores fees and funding, so real liquidation comes a little earlier)"})
     rng = daily_range(candles)
     if rng and spec.stop_loss > 0:
         ratio = spec.stop_loss / rng
         word = "tight: normal daily swings can hit it" if ratio < 0.5 else ("wide" if ratio > 1.5 else "in line with")
         out.append({"title": "Stop vs normal daily range", "value": ratio, "badge": "ESTIMATE",
-                    "text": f"Your {spec.stop_loss:.1%} stop is {ratio:.1f}x BTC's normal daily range ({rng:.1%}): {word}.",
+                    "text": f"Your {fmt(spec.stop_loss, '.1%')} stop is {fmt(ratio, '.1f')}x BTC's normal daily range ({fmt(rng, '.1%')}): {word}.",
                     "formula": "stop % / average(daily high - daily low) / close, last 30 days"})
     if baseline is not None and baseline.get("trades", 0) > 0:
         fd, rt = fee_drag(baseline["trades_per_day"], product["taker_fee"], spec.notional, baseline.get("avg_win"))
         out.append({"title": "Fee drag", "value": fd, "badge": "ESTIMATE",
-                    "text": (f"About {baseline['trades_per_day']:.1f} trades/day x {rt:,.2f} USD round-trip fees "
-                             + (f"= {fd:.0%} of one average win every day." if fd is not None else "(no winning trades yet).")),
+                    "text": (f"About {fmt(baseline['trades_per_day'], '.1f')} trades/day x {fmt(rt, ',.2f')} USD round-trip fees "
+                             + (f"= {fmt(fd, '.0%')} of one average win every day." if fd is not None else "(no winning trades yet).")),
                     "formula": "trades per day x 2 x taker fee x notional / average win"})
     out.append({"title": "Position size", "value": spec.notional, "badge": "ESTIMATE",
-                "text": f"{spec.size_pct:.0%} of {spec.account:,.0f} USD as margin x {spec.leverage:g}x = "
-                        f"{spec.notional:,.0f} USD of BTC exposure per trade.",
+                "text": f"{fmt(spec.size_pct, '.0%')} of {fmt(spec.account, ',.0f')} USD as margin x {fmt(spec.leverage, 'g')}x = "
+                        f"{fmt(spec.notional, ',.0f')} USD of BTC exposure per trade.",
                 "formula": "account x size % x leverage"})
     risk = spec.notional * (min(spec.stop_loss, ld) if spec.stop_loss > 0 else ld) / spec.account
     out.append({"title": "Risk per trade", "value": risk, "badge": "ESTIMATE",
-                "text": f"If the stop (or liquidation) is hit, one trade loses about {risk:.1%} of the account.",
+                "text": f"If the stop (or liquidation) is hit, one trade loses about {fmt(risk, '.1%')} of the account.",
                 "formula": "notional x min(stop %, liquidation distance) / account"})
     return out
 
@@ -63,8 +64,8 @@ def preflight(spec, product, baseline=None):
     ld = liquidation_distance(spec.leverage, product["maintenance_margin"])
     if spec.leverage >= 10 and (spec.stop_loss == 0 or spec.stop_loss >= ld):
         w.append({"id": "liq_before_stop",
-                  "text": f"Liquidation ({ld:.1%} away at {spec.leverage:g}x) comes before your stop "
-                          f"({'none' if spec.stop_loss == 0 else f'{spec.stop_loss:.1%}'}). The exchange would close you first."})
+                  "text": f"Liquidation ({fmt(ld, '.1%')} away at {fmt(spec.leverage, 'g')}x) comes before your stop "
+                          f"({'none' if spec.stop_loss == 0 else f'{fmt(spec.stop_loss, '.1%')}'}). The exchange would close you first."})
     o = spec.options
     if o.structure in ("short_strangle",) or (o.structure == "single" and o.side == "sell"):
         if o.hedge_offset <= 0 and o.max_loss_cap <= 0:
@@ -74,14 +75,14 @@ def preflight(spec, product, baseline=None):
     risk_usd = spec.notional * (min(spec.stop_loss, ld) if spec.stop_loss > 0 else ld)
     if spec.max_daily_loss == 0 and spec.notional >= spec.account * 2:
         w.append({"id": "no_daily_limit",
-                  "text": f"Large size ({spec.notional:,.0f} USD exposure) with no daily loss limit. One bad day has no ceiling."})
+                  "text": f"Large size ({fmt(spec.notional, ',.0f')} USD exposure) with no daily loss limit. One bad day has no ceiling."})
     if baseline is not None and spec.timeframe in ("5m", "15m"):
         fs = baseline.get("fee_share")
         if fs is not None and fs >= C.FEE_SHARE_WARN:
             w.append({"id": "fees_eat_profit",
-                      "text": f"Short timeframe ({spec.timeframe}) and fees+funding take {fs:.0%} of gross profit."})
+                      "text": f"Short timeframe ({spec.timeframe}) and fees+funding take {fmt(fs, '.0%')} of gross profit."})
     if risk_usd / spec.account > C.RISK_PER_TRADE_WARN:
         w.append({"id": "risk_per_trade",
-                  "text": f"Each trade risks about {risk_usd / spec.account:.1%} of the account "
-                          f"(above the {C.RISK_PER_TRADE_WARN:.0%} guide many traders use)."})
+                  "text": f"Each trade risks about {fmt(risk_usd / spec.account, '.1%')} of the account "
+                          f"(above the {fmt(C.RISK_PER_TRADE_WARN, '.0%')} guide many traders use)."})
     return w

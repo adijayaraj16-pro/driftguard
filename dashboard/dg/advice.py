@@ -2,6 +2,7 @@
 import pandas as pd
 
 from . import config as C
+from dg.labels import fmt
 
 STATE_SIZE = {"NOT ENOUGH DATA": C.LADDER[0], "HEALTHY": C.LADDER[0], "WATCH": C.LADDER[1], "ALERT": C.LADDER[2]}
 
@@ -15,8 +16,8 @@ def shadow_recovered(shadow_trades: pd.DataFrame, passport, k=C.RECOVERY_K):
     wr0 = passport["baseline"].get("win_rate") or 0.0
     exp, wr = float(last.mean()), float((last > 0).mean())
     ok = exp > 0 and wr >= wr0 - 0.10
-    return ok, (f"Shadow copy, last {k} trades: average {exp:+,.2f} USD per trade, win rate {wr:.0%} "
-                f"(needs > 0 and >= {max(0.0, wr0 - 0.10):.0%}).")
+    return ok, (f"Shadow copy, last {k} trades: average {fmt(exp, '+,.2f')} USD per trade, win rate {fmt(wr, '.0%')} "
+                f"(needs > 0 and >= {fmt(max(0.0, wr0 - 0.10), '.0%')}).")
 
 
 def recommend(state, shadow_ok):
@@ -27,7 +28,7 @@ def recommend(state, shadow_ok):
         return 1.0, "Nothing to advise: HEALTHY."
     if state == "NOT ENOUGH DATA":
         return 1.0, "Not enough trades yet to judge. Keep size small while learning."
-    return size, f"{state}: trade at {size:.0%} of normal size until the shadow copy recovers."
+    return size, f"{state}: trade at {fmt(size, '.0%')} of normal size until the shadow copy recovers."
 
 
 def what_if(trades: pd.DataFrame, window=C.DRIFT_WINDOW, ladder_size=0.7):
@@ -35,7 +36,7 @@ def what_if(trades: pd.DataFrame, window=C.DRIFT_WINDOW, ladder_size=0.7):
     last = trades["net"].astype(float).tail(window)
     base = float(last.sum())
     return [{"option": "Keep going (100%)", "size": 1.0, "pnl": base},
-            {"option": f"Reduce to {ladder_size:.0%}", "size": ladder_size, "pnl": base * ladder_size},
+            {"option": f"Reduce to {fmt(ladder_size, '.0%')}", "size": ladder_size, "pnl": base * ladder_size},
             {"option": "Pause (0%)", "size": 0.0, "pnl": 0.0}]
 
 

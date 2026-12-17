@@ -31,6 +31,8 @@ def compare(history, spec, product, funding_df, candles, risk_limit_pct=0.02, wi
     years = max(0.5, (history["time"].max() - history["time"].min()).total_seconds() / (365 * 86400))
     return {"raw": raw, "managed": man, "keep_share": share, "bad_weeks_per_year": len(wins) / years,
             "p_raw": blowup(raw, spec.account), "p_man": blowup(man, spec.account),
+            "liq_raw": sum(bool(r["liquidated"]) for r in raw) / max(1, len(raw)),
+            "liq_man": sum(bool(r["liquidated"]) for r in man) / max(1, len(man)),
             "turnover_raw": sum(abs(r["fees"]) for r in raw), "turnover_man": sum(abs(r["fees"]) for r in man)}
 
 
@@ -48,4 +50,8 @@ def economics(cmp, users, monthly_volume_per_trader, quit_share, taker_fee=0.000
     rev_man = users * (1 - churn_man / 2) * vol_year * vol_factor * taker_fee
     return {"churn_raw": churn_raw, "churn_man": churn_man, "traders_kept": users * (churn_raw - churn_man),
             "vol_factor": vol_factor, "revenue_raw": rev_raw, "revenue_man": rev_man, "revenue_gain": rev_man - rev_raw,
-            "volume_raw": rev_raw / taker_fee, "volume_man": rev_man / taker_fee}
+            "volume_raw": rev_raw / taker_fee, "volume_man": rev_man / taker_fee,
+            # accounts saved = blow-ups (liquidation or >= 50% drawdown) that no longer happen, per year
+            "accounts_saved": users * k * max(0.0, cmp["p_raw"] - cmp["p_man"]),
+            "liquidations_avoided": users * k * max(0.0, cmp.get("liq_raw", 0.0) - cmp.get("liq_man", 0.0)),
+            "volume_kept": (rev_man - rev_raw) / taker_fee, "fees_kept": rev_man - rev_raw}

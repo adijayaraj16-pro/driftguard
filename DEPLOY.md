@@ -12,7 +12,7 @@ The judges need a link they can open in a browser. Two ways; both need one of us
    DELTA_API_SECRET = "..."
    ```
    Without it the app still runs on Delta's public data; only the "My Delta Demo account" position source is hidden.
-4. Deploy. The link looks like `https://<name>.streamlit.app`. Paste it at the top of ROUND2_README.md.
+4. Deploy. The link looks like `https://<name>.streamlit.app`. Paste it at the top of README.md.
    - The app reads only `data/cache/` (committed). If the build is slow because of the 1.8 GB Git LFS trade dumps, that
      is the cloner fetching them; the app does not need them.
    - A public app with a key shows that demo account's BTCUSD position to anyone with the link. Use a demo account.

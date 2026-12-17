@@ -3,7 +3,7 @@ DriftGuard · Delta Demo dashboard
 Run:  E:\\DRIFTGUARD\\.venv\\Scripts\\python.exe -m streamlit run app.py      (from E:\\DRIFTGUARD\\dashboard)
 
 Flow: record a signal -> place the trade manually in Delta Demo -> match its fills -> slippage -> strategy health.
-Read-only: this app never places, edits or cancels orders.
+Sends no order by itself. The only order path is dg/order_send.py: Delta Demo testnet only, on the trader's Send click.
 """
 import json
 import os
@@ -65,12 +65,27 @@ except Exception:
 API_KEY, API_SECRET, CRED_SRC = load_credentials(_secrets)
 BASE = os.environ.get("DELTA_BASE_URL", TESTNET_BASE)
 
+def _remote():
+    """True when the page is opened through the public link (not on the laptop itself)."""
+    try:
+        h = st.context.headers
+        host = (h.get("Host") or "").split(":")[0].lower()
+        return bool(h.get("Cf-Connecting-Ip")) or host not in ("localhost", "127.0.0.1", "", "[::1]")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+REMOTE = _remote()
+
 with st.sidebar:
     st.markdown("## 🛡️ Drift**Guard**")
-    st.caption("Delta Demo monitor · read-only")
+    st.caption("Delta Demo guard · sends only on your click")
     st.write("**API:**", BASE)
     st.write("**Credentials:**", f"found ({CRED_SRC})" if API_KEY else "missing")
-    with st.expander("🔑 Connect Delta Demo API key", expanded=not bool(API_KEY)):
+    if REMOTE:
+        st.caption("🔒 Key setup and phone alerts can only be changed on the laptop itself, not through the public link.")
+    with st.expander("🔑 Connect Delta Demo API key", expanded=not bool(API_KEY) and not REMOTE):
+      if not REMOTE:
         st.caption("Paste from the Delta page (Ctrl+V). Saved only to .streamlit/secrets.toml on this laptop (git-ignored), never shown.")
         with st.form("keyform", clear_on_submit=True):
             in_key = st.text_input("API key", type="password")
@@ -100,7 +115,8 @@ with st.sidebar:
             st.markdown("1. In Telegram, open **@BotFather**, send `/newbot`, pick any name.\n"
                         "2. Copy the token it gives you and paste it here.\n"
                         "3. Open your new bot in Telegram and press **Start** (send it 'hi').")
-        with st.form("tgform", clear_on_submit=True):
+        with (st.form("tgform", clear_on_submit=True) if not REMOTE else st.container()):
+          if not REMOTE:
             in_tok = st.text_input("Bot token", type="password", placeholder="saved" if tg_token else "123456:ABC…")
             if st.form_submit_button("Save & connect"):
                 tok = (in_tok or "").strip() or tg_token
@@ -127,11 +143,13 @@ with st.sidebar:
                          help="Adds a plain-English note next to the important numbers.")
     effects_on = st.toggle("✨ Effects on/off", value=True, key="dg_effects",
                            help="Decorative WebGL effects. Also off automatically if your system asks for reduced motion.")
-    flow_demo = st.toggle("🧭 Flow demo (8 steps, offline)", value=False, key="dg_flow_demo",
-                          help="Deterministic walkthrough of the 8-step flow on cached data. No network.")
-    big_font = st.toggle("🔠 Large fonts (projector)", value=False, key="dg_big")
-    demo_on = st.toggle("🎬 Demo mode (guided story, works offline)", value=False,
+    st.markdown("**🛟 Backup (only if the internet fails)**")
+    flow_demo = st.toggle("🛟 Backup: Flow demo (8 steps, offline)", value=False, key="dg_flow_demo",
+                          help="BACKUP only. The main path is the live journey on real Delta data. This replays the 8 steps on cached data with a SIMULATED drift scenario. No network.")
+    demo_on = st.toggle("🛟 Backup: guided story (offline)", value=False,
                         help="Walks through DriftGuard in 8 steps with one sentence to read aloud per step.")
+    st.divider()
+    big_font = st.toggle("🔠 Large fonts (projector)", value=False, key="dg_big")
     use_sim = st.toggle("Show SIMULATED example when the Demo account is unavailable or has no fills yet", value=True)
     st.divider()
     st.markdown("**Drift detector**")
@@ -237,7 +255,7 @@ def origin_badge(origin):
 if big_font:
     st.markdown("<style>html,body,[class*='st-']{font-size:1.12rem}</style>", unsafe_allow_html=True)
 st.markdown("<div style='border:1px solid #f59e0b55;color:#fbbf24;border-radius:8px;padding:4px 12px;font-size:.85rem'>"
-            "⚠ Advice only. DriftGuard never places orders. Not financial advice.</div>", unsafe_allow_html=True)
+            "⚠ DriftGuard never sends an order by itself: Send reaches the Delta Demo testnet only, on your click. Not financial advice.</div>", unsafe_allow_html=True)
 if flow_demo:
     os.environ["DG_OFFLINE"] = "1"
     import flow_ui
@@ -252,7 +270,7 @@ if demo_on:
     st.stop()
 
 tab_f, tab_v, tab_j, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = st.tabs(
-    ["🧭 8-step flow", "💰 Value for Delta", "🧪 Judge tests", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
+    ["🟢 Live journey (8 steps)", "💰 Value for Delta", "🧪 Judge tests", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
      "🧭 Regime Matcher", "🔍 Loss Explainer", "⚖️ Paper allocation"])
 
 # ---------------------------------------------------------------- market
@@ -867,7 +885,7 @@ with tab_o:
 # ---------------------------------------------------------------- learn & practise (beginner coach)
 with tab_l:
     st.subheader("Learn & practise: a crypto risk coach")
-    st.caption("Everything here is read-only. DriftGuard explains and suggests; it never places trades or moves money.")
+    st.caption("DriftGuard explains and suggests. It never moves money and only sends an order when you click Send (Delta Demo testnet).")
 
     st.markdown("#### 1 · Paper strategy on real Delta prices")
     p80 = get_hourly80()

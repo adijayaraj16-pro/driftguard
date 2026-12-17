@@ -18,7 +18,7 @@ SCENARIOS = [
     ("1. The danger warning before any trade",
      "DriftGuard catches a dangerous setup before money is at risk.",
      ("Demo: EMA trend, 10x, no stop", None, 2),
-     "8-step flow → step 2 (already opened by the button).",
+     "Live journey → step 2 (already opened by the button).",
      "Pre-flight: 'Liquidation comes before your stop' and 'each trade risks ~X% of the account'. Every number has a formula."),
     ("2. Strategy Passport (what 'normal' looks like)",
      "We measure normal behaviour first, so drift is judged against it.",
@@ -56,7 +56,7 @@ SCENARIOS = [
      "After step 6, open step 7 → 'Show the numbers'.",
      "Stacked bars, totals, rounding residual ~0. Text is a template or 'AI-written, numbers computed by code'."),
     ("9. Advice only: you decide, nothing is executed",
-     "DriftGuard never places orders.",
+     "DriftGuard never sends an order by itself.",
      ("Beginner EMA trend", None, 8),
      "Step 8 → type a reason → press Pause.",
      "Size ladder 100/70/40, what-if table, choice log saying 'executed: nothing (advice only)'."),
@@ -75,7 +75,7 @@ SCENARIOS = [
     ("10. Works with no internet",
      "Full 8-step walkthrough from cached Delta data, same result every time.",
      None,
-     "Sidebar → turn on '🧭 Flow demo (8 steps, offline)' → press 'Skip to next ▶' 7 times.",
+     "Backup only, if the internet fails: sidebar → turn on '🛟 Backup: Flow demo (8 steps, offline)' → press 'Skip to next ▶' 7 times.",
      "All 8 steps play without network. Banner 'Advice only…' on every screen."),
 ]
 
@@ -156,7 +156,7 @@ def _run_suite():
 
 def render():
     st.subheader("🧪 Tests to show the judges")
-    st.caption("Part A: live scenarios to demonstrate (each button loads the right setup in the 🧭 8-step flow tab). "
+    st.caption("Part A: live scenarios to demonstrate (each button loads the right setup in the 🟢 Live journey tab). "
                "Part B: the automated checks, run live in front of the judges.")
     st.markdown("### A · Live scenarios")
     for i, (title, proves, sc, click, see) in enumerate(SCENARIOS):
@@ -167,7 +167,7 @@ def render():
             if sc:
                 b.button("Load this setup", key=f"judge_sc_{i}", width="stretch", on_click=_setup, args=(sc, i))
                 if SS.get("judge_loaded") == i:
-                    b.success("Loaded. Open the 🧭 8-step flow tab.")
+                    b.success("Loaded. Open the 🟢 Live journey tab.")
     st.markdown("### B · Automated checks (run live)")
     st.caption("Runs the full pytest suite on this laptop, offline-safe, in about 20 seconds.")
     if st.button("▶ Run all automated tests now", key="judge_run", type="primary"):

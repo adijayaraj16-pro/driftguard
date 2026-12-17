@@ -6,7 +6,7 @@ BADGE_HELP = {REAL: "Fetched from Delta Exchange (API or Trade Data).",
               PAPER: "Pretend trades computed on real prices. Nothing was sent to Delta.",
               SIMULATED: "Generated for the demo (seeded, repeatable). Not real data.",
               ESTIMATE: "Formula-based approximation. See the formula next to it."}
-BANNER = "Advice only. DriftGuard never places orders. Not financial advice."
+BANNER = "DriftGuard never sends an order by itself: Send reaches the Delta Demo testnet only, on your click. Not financial advice."
 STRESS_NOTE = "Stress test, not a prediction."
 
 GLOSSARY = {

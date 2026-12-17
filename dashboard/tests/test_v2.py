@@ -202,9 +202,17 @@ def test_no_order_placement_code():
     root = Path(__file__).resolve().parents[1]
     bad = re.compile(r"""(requests\.(post|put|delete)\([^)]*/v2/(orders|positions|wallet))|"""
                      r"""(['"](POST|PUT|DELETE)['"][^\n]*/v2/(orders|positions))|(/v2/wallet/(transfer|withdraw))""", re.I)
-    for f in list(root.glob("dg/*.py")) + [root / "app.py"]:
+    send_words = re.compile(r"\.post\([^)]*(delta|/v2/|BASE)|['\"]POST['\"][^\n]*/v2/", re.I)
+    for f in list(root.glob("dg/*.py")) + list(root.glob("*.py")):
+        if f.name == "order_send.py":          # the ONE allowed path, checked below
+            continue
         src = f.read_text(encoding="utf-8")
         assert not bad.search(src), f"order/transfer code found in {f.name}"
+        assert not send_words.search(src), f"POST/wallet code outside order_send.py: {f.name}"
+    src = (root / "dg" / "order_send.py").read_text(encoding="utf-8")
+    assert 'DEMO_TESTNET = "https://cdn-ind.testnet.deltaex.org"' in src
+    assert src.count(".post(") == 1 and "s.post(DEMO_TESTNET + ORDER_PATH" in src
+    assert "/v2/wallet" not in src and "delete(" not in src and "put(" not in src
 
 
 # 11 imports without network
@@ -365,3 +373,57 @@ def test_value_for_delta_economics():
     assert abs(e["revenue_raw"] - 1000 * (1 - e["churn_raw"] / 2) * 1.2e6 * 0.0005) < 1e-6
     same = value.economics(dict(cm, p_man=0.5, keep_share=1.0), 1000, 100000, 0.7)
     assert abs(same["revenue_gain"]) < 1e-6                               # no guard effect -> no change
+    assert abs(e["accounts_saved"] - 1000 * 1.5 * 0.5) < 1e-9 and e["liquidations_avoided"] == 0
+    assert abs(e["fees_kept"] - e["revenue_gain"]) < 1e-9 and abs(e["volume_kept"] * 0.0005 - e["fees_kept"]) < 1e-6
+
+
+class _FakeResp:
+    def __init__(self, status, data):
+        self.status_code, self._d = status, data
+
+    def json(self):
+        return self._d
+
+
+class _FakeSession:
+    def __init__(self):
+        self.calls = []
+
+    def get(self, url, **kw):
+        self.calls.append(("GET", url, kw))
+        return _FakeResp(200, {"success": True, "result": {"id": 84}})
+
+    def post(self, url, data=None, headers=None, **kw):
+        self.calls.append(("POST", url, data, headers))
+        return _FakeResp(200, {"success": True, "result": {"id": 7, "state": "closed", "size": 3, "side": "sell"}})
+
+
+def test_order_send_demo_testnet_only_and_only_on_click():
+    import json as _j, hashlib, hmac
+    from dg import order_send, orders
+    t = orders.ticket("BTCUSD", "sell", 3, reduce_only=True)
+    with pytest.raises(order_send.SendRefused, match="did not click"):
+        order_send.send_to_demo(t, "k", "s", confirmed=False, session=_FakeSession())
+    with pytest.raises(order_send.SendRefused, match="testnet only"):
+        order_send.send_to_demo(t, "k", "s", confirmed=True, base="https://api.india.delta.exchange", session=_FakeSession())
+    with pytest.raises(order_send.SendRefused, match="no Delta Demo API key"):
+        order_send.send_to_demo(t, None, None, confirmed=True, session=_FakeSession())
+    with pytest.raises(order_send.SendRefused):
+        order_send.check(orders.ticket("ETHUSD", "buy", 1))
+    with pytest.raises(order_send.SendRefused):
+        order_send.check(orders.ticket("BTCUSD", "buy", order_send.MAX_CONTRACTS + 1))
+    fs = _FakeSession()
+    r = order_send.send_to_demo(t, "k", "s", confirmed=True, session=fs, clock=lambda: 1700000000)
+    assert r["ok"] and r["id"] == 7
+    verb, url, body, h = fs.calls[-1]
+    assert verb == "POST" and url == "https://cdn-ind.testnet.deltaex.org/v2/orders"
+    b = _j.loads(body)
+    assert b["product_id"] == 84 and b["size"] == 3 and b["reduce_only"] is True and "product_symbol" not in b
+    assert h["signature"] == hmac.new(b"s", ("POST1700000000/v2/orders" + body).encode(), hashlib.sha256).hexdigest()
+
+
+def test_order_send_refused_offline(monkeypatch):
+    from dg import order_send, orders
+    monkeypatch.setenv("DG_OFFLINE", "1")
+    with pytest.raises(order_send.SendRefused, match="offline"):
+        order_send.send_to_demo(orders.ticket("BTCUSD", "sell", 1), "k", "s", confirmed=True, session=_FakeSession())

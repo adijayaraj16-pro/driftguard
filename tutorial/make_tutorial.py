@@ -281,7 +281,7 @@ def act(pg, sid):
         show(pg, "Headline checks", "start")
     elif sid == "offline":
         top(pg)
-        click(pg, pg.get_by_text("Flow demo (8 steps, offline)").first, 6)
+        click(pg, pg.get_by_text("Backup: Flow demo (8 steps, offline)").first, 6)
         top(pg)
         for _ in range(3):
             click(pg, btn(pg, "Skip to next"), 3)

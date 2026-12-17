@@ -18,3 +18,6 @@ tutorial/audio/
 tutorial/raw/
 tutorial/frames/
 tutorial/build.log
+
+bin/
+logs/

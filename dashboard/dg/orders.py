@@ -2,7 +2,7 @@
 Order actions: resize, hedge and block, prepared as Delta order tickets.
 
 DriftGuard builds the exact request Delta's order endpoint takes (docs.delta.exchange, "Place order") and shows it
-ready to send. It never sends it: this module has no network code, the trader places the order. The pre-trade gate
+ready to send. This module has no network code: sending happens only in order_send.py, on the trader's click, to the Demo testnet. The pre-trade gate
 decides ALLOW / RESIZE / BLOCK for a new order before it goes out.
 """
 import math

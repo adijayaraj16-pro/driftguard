@@ -1,6 +1,6 @@
 {
   "id": "6dbdf00cff46",
-  "created_utc": "2026-12-15T18:57:07+00:00",
+  "created_utc": "2026-12-17T06:12:59+00:00",
   "spec": {
     "name": "Demo: EMA trend, 10x, no stop",
     "symbol": "BTCUSD",
@@ -29,8 +29,8 @@
   },
   "spec_hash": "6dbdf00cff46",
   "window": {
-    "start": "2026-09-16 19:00:00+00:00",
-    "end": "2026-12-15 17:00:00+00:00",
+    "start": "2026-09-18 07:00:00+00:00",
+    "end": "2026-12-17 05:00:00+00:00",
     "days": 89.9,
     "candles": 2159,
     "timeframe": "1h",
@@ -39,8 +39,8 @@
   "designed_for_regime": {
     "trend_strength": 0.09948341943009499,
     "trend": "sideways",
-    "vol_ann": 0.6493128037304496,
-    "vol_percentile": 0.8952081830143033,
+    "vol_ann": 0.6104093121812745,
+    "vol_percentile": 0.8540430581454483,
     "vol": "high-vol",
     "label": "sideways, high-vol",
     "window_bars": 72
@@ -49,14 +49,14 @@
     "trades": 54,
     "trades_per_day": 0.6005560704355885,
     "win_rate": 0.2222222222222222,
-    "avg_win": 404.7913787168807,
-    "avg_loss": -110.36581821836307,
-    "fee_share": 0.14016149112693707,
-    "expectancy": 4.113558878357764,
-    "pnl_std": 328.17357851517863
+    "avg_win": 413.7961743144185,
+    "avg_loss": -111.20721170410036,
+    "fee_share": 0.13760064103430467,
+    "expectancy": 5.460207411126067,
+    "pnl_std": 332.40051614032126
   },
   "baseline_badge": "PAPER",
-  "max_drawdown": 0.33367024426994335,
+  "max_drawdown": 0.33346867547997133,
   "funding_badge": "REAL",
   "guardrails": {
     "max_daily_loss": 0.03,

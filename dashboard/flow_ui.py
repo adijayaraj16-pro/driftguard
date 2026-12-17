@@ -603,17 +603,59 @@ def _demo_account_positions():
         return None, f"could not read the Delta Demo account ({type(e).__name__})"
 
 
+def _demo_creds():
+    from dg.delta_client import load_credentials
+    try:
+        sec = st.secrets
+    except Exception:  # noqa: BLE001
+        sec = None
+    try:
+        k, sct, _ = load_credentials(sec)
+    except Exception:  # noqa: BLE001
+        k = sct = None
+    return k, sct
+
+
 def show_ticket(t, label):
-    st.markdown(f"**{label}** · `{t['verb'].upper()} {t['endpoint']}` · ready to send through Delta's API")
+    """Order ticket + the one Send button. Sends to the Delta Demo testnet only, and only on this click."""
+    from dg import order_send
+    st.markdown(f"**{label}** · `{t['verb'].upper()} {t['endpoint']}` · ready to send to Delta Demo (testnet)")
     if t.get("why"):
         st.caption(t["why"])
     st.code(json.dumps(t["body"], indent=2), language="json")
+    k, sct = _demo_creds()
+    try:
+        order_send.check(t)
+        bad = None
+    except order_send.SendRefused as e:
+        bad = str(e)
+    why_off = bad or ("offline mode" if _off() else None) or (None if k else "connect a Delta Demo API key in the sidebar")
+    key = "send_" + "".join(ch for ch in label.lower() if ch.isalnum())[:24]
+    c1, c2 = st.columns([1, 3])
+    if c1.button("📤 Send to Delta Demo", key=key, disabled=why_off is not None, help=why_off or
+                 "Sends this exact order to your Delta Demo (testnet) account. Test funds only; never the live exchange."):
+        try:
+            res = order_send.send_to_demo(t, k, sct, confirmed=True)
+        except order_send.SendRefused as e:
+            res = {"ok": False, "error": str(e)}
+        except Exception as e:  # noqa: BLE001
+            res = {"ok": False, "error": f"network ({type(e).__name__})"}
+        res["label"], res["at"] = label, pd.Timestamp.now(tz="UTC").strftime("%H:%M:%S UTC")
+        SS.setdefault("sent_orders", []).append(res)
+        SS[key + "_res"] = res
+    c2.caption("Demo testnet only · sent only when you click · " + (why_off or "key loaded"))
+    r = SS.get(key + "_res")
+    if r:
+        if r.get("ok"):
+            st.success(f"Sent to Delta Demo at {r['at']}: order {r.get('id')} · {r.get('side')} {r.get('size')} · state {r.get('state')}")
+        else:
+            st.error(f"Delta Demo did not accept it ({r.get('error')}). Nothing was sent to the live exchange.")
 
 
 def step_guard(s, prod, cdf, cbadge, state):
     st.markdown("### Position guard: resize, hedge or block")
     st.caption("Change the position, the risk limit or the horizon: the risk estimate and the decision update live. "
-               "Orders are prepared for Delta's order API; DriftGuard leaves the final click to the trader.")
+               "Orders are prepared for Delta's order API. Nothing is sent until the trader clicks Send, and Send only reaches the Delta Demo testnet.")
     price = float(cdf["close"].iloc[-1])
     live_pos, live_src = _demo_account_positions()
     paper_pos = None
@@ -740,8 +782,13 @@ def render(demo=False):
         return True, ""
 
     if demo:
-        st.info("🧭 Flow demo: a preset strategy, cached real prices and a SIMULATED drift scenario. No network needed. "
+        st.warning("🛟 BACKUP offline demo (use only if the internet fails): a preset strategy, cached real prices and a SIMULATED drift scenario. No network needed. "
                 "Use **Skip to next ▶** to walk through all 8 steps.")
+    elif not _off():
+        k, _ = _demo_creds()
+        st.success(f"🟢 LIVE journey: prices ({cbadge}), funding, option chain and order book come from Delta's API now. "
+                   + ("Your Delta Demo key is loaded: step 8 can read your position and send orders to the Demo testnet on your click."
+                      if k else "Connect a Delta Demo API key in the sidebar to read your position and enable Send in step 8."))
     nav_box = st.container()          # stepper is drawn after the step runs, so it reflects what the step just did
     step = SS.setdefault("flow_step", 1)
     chip(cnotes)

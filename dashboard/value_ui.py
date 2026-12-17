@@ -58,6 +58,17 @@ def render():
     m3.metric("Traders kept active", f"{e['traders_kept']:,.0f}")
     m4.metric("Fee revenue change", f"{e['revenue_gain']:+,.0f} USD/yr",
               f"{e['revenue_gain'] / e['revenue_raw']:+.1%}" if e["revenue_raw"] else None)
+    n1, n2, n3, n4 = st.columns(4)
+    n1.metric("Accounts saved / yr", f"{e['accounts_saved']:,.0f}",
+              help="Blow-ups (liquidation or a loss of 50%+ in a crash week) that no longer happen: "
+                   "traders × crash weeks per year × (blow-up share without − with).")
+    n2.metric("Liquidations avoided / yr", f"{e['liquidations_avoided']:,.0f}",
+              help="Same, counting only windows where the account hit Delta's maintenance margin (REAL 0.25%).")
+    n3.metric("Volume kept / yr", f"{e['volume_kept'] / 1e6:+,.1f} M USD",
+              help="Trading volume with DriftGuard minus without: kept traders add volume, smaller size in crash weeks removes some.")
+    n4.metric("Fees kept / yr", f"{e['fees_kept']:+,.0f} USD", help="Volume kept × Delta's REAL taker fee.")
+    st.caption(f"All computed live in this app from the replay above ({B('PAPER')} on {B('REAL')} prices). Change any input and they change.",
+               unsafe_allow_html=True)
     fig = go.Figure(go.Bar(x=["Without DriftGuard", "With DriftGuard"], y=[e["revenue_raw"], e["revenue_man"]],
                            marker_color=["#64748b", "#fd7d02"], text=[f"{e['revenue_raw']:,.0f}", f"{e['revenue_man']:,.0f}"],
                            textposition="outside"))
@@ -79,4 +90,4 @@ def render():
     st.markdown("- **More orders:** every resize or hedge is an order sent through Delta's API (`POST /v2/orders`).\n"
                 "- **Options volume:** hedge suggestions use real contracts from Delta's option chain.\n"
                 "- **New traders:** the Learn tab and Beginner mode make a first trade less scary.\n"
-                "- **Easy to ship:** read-only public endpoints + one signed GET for positions; no new infrastructure.")
+                "- **Easy to ship:** public endpoints + one signed GET for positions + the existing POST /v2/orders; no new infrastructure.")

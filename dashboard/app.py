@@ -86,6 +86,20 @@ with st.sidebar:
         st.caption("🔒 Key setup and phone alerts can only be changed on the laptop itself, not through the public link.")
     with st.expander("🔑 Connect Delta Demo API key", expanded=not bool(API_KEY) and not REMOTE):
       if not REMOTE:
+        if API_KEY:
+            st.success("✅ A Delta Demo key is saved on this laptop. You do NOT need to paste it again.")
+            if st.button("🔌 Test the saved key", key="dg_test_saved"):
+                try:
+                    _c = DeltaClient(BASE, API_KEY, API_SECRET, timeout=12)
+                    st.success(f"WORKS: Delta accepted the key ({len(_c.positions())} open position(s)).")
+                except DeltaError as _e:
+                    if _e.kind in ("timeout", "network"):
+                        st.warning("The internet is slow right now, so Delta did not answer in time. Not a key problem: try again in a minute.")
+                    elif "whitelist" in str(_e):
+                        st.error("Delta blocked this network's IP. Add this laptop's current IP to the key's whitelist on Delta.")
+                    else:
+                        st.error(f"Delta said: {_e}")
+            st.caption("Only fill the form below to REPLACE the key with a new one.")
         st.caption("Paste from the Delta page (Ctrl+V). Saved only to .streamlit/secrets.toml on this laptop (git-ignored), never shown.")
         with st.form("keyform", clear_on_submit=True):
             in_key = st.text_input("API key", type="password")

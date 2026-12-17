@@ -376,6 +376,20 @@ def _paper_state():
                                         "speed": 60, "hash": None, "stopped": None})
 
 
+def _auto_paper(s, prod, cdf, cbadge, fund):
+    """Live journey: run the paper strategy over all recent REAL Delta candles at once (no simulated data)."""
+    end = cdf["time"].iloc[-1]
+    days = max(1, int((end - cdf["time"].iloc[0]).total_seconds() / 86400) - 3)
+    begin = end - pd.Timedelta(days=days)
+    r = paper.simulate(cdf, s, prod, fund, start=begin, force_close=False)
+    SS["flow_live_trades"], SS["flow_paper_open"] = r.trades, r.open_position
+    ps = _paper_state()
+    ps.update(mode="offline replay", start=begin, cursor=end, running=False, hash=s.hash(), days=days,
+              stopped=f"Replayed the last {days} days of {cbadge} Delta prices automatically.")
+    SS["flow_run_hash"] = SS["flow_autopaper_hash"] = s.hash()
+    st.toast(f"Paper run on the last {days} days of real Delta prices: {len(r.trades)} trades")
+
+
 def step_paper(s, prod, cdf, cbadge, fund, demo, now):
     st.subheader("5 · Live paper run")
     st.caption("Pretend trades on Delta prices. Signals use CLOSED candles only; fills at the next candle's open plus "
@@ -493,6 +507,10 @@ def step_drift(demo):
     n_live = 0 if live is None else len(live)
     if not demo and n_live < C.MIN_TRADES:
         SS["flow_drift"] = None
+        if st.button(f"⚡ Make the paper trades now (all recent REAL Delta prices)", key="flow_autopaper_btn", type="primary"):
+            SS["flow_autopaper"] = True
+            SS.pop("flow_autopaper_hash", None)
+            st.rerun()
         st.warning(f"Drift watch needs at least {C.MIN_TRADES} trades on REAL Delta prices; the paper run has {n_live}. "
                    "Go to **step 5**, set **Replay the last … days** to the largest value, press **▶ Start**, then "
                    "**⏭ Jump to end**. No simulated data is used in the live journey.")
@@ -795,6 +813,10 @@ def render(demo=False):
                       if k else "Connect a Delta Demo API key in the sidebar to read your position and enable Send in step 8."))
     nav_box = st.container()          # stepper is drawn after the step runs, so it reflects what the step just did
     step = SS.setdefault("flow_step", 1)
+    live_n = len(SS.get("flow_live_trades")) if SS.get("flow_live_trades") is not None else 0
+    if (not demo and SS.get("flow_pp") and len(cdf) > 50 and live_n < C.MIN_TRADES
+            and (step >= 6 or SS.pop("flow_autopaper", False)) and SS.get("flow_autopaper_hash") != s.hash()):
+        _auto_paper(s, prod, cdf, cbadge, fund)
     chip(cnotes)
     if step == 1:
         s = step_build(prod, demo)

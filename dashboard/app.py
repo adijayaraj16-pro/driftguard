@@ -149,6 +149,8 @@ with st.sidebar:
     demo_on = st.toggle("🛟 Backup: guided story (offline)", value=False,
                         help="Walks through DriftGuard in 8 steps with one sentence to read aloud per step.")
     st.divider()
+    EXTRAS = st.toggle("🧰 Show extra tools (older tabs)", value=False, key="dg_extras",
+                       help="Market, Demo account, Signals, Strategy health, Regime, Loss Explainer, Learn. Off = faster app.")
     big_font = st.toggle("🔠 Large fonts (projector)", value=False, key="dg_big")
     use_sim = st.toggle("Show SIMULATED example when the Demo account is unavailable or has no fills yet", value=False)
     st.divider()
@@ -269,9 +271,27 @@ if demo_on:
                      cv, get_hourly(), regime.hmm_latest(ROOT), (int(recent_n), int(baseline_n), float(drop)), EXAMPLE_PATH)
     st.stop()
 
-tab_f, tab_v, tab_j, tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = st.tabs(
-    ["🟢 Live journey (8 steps)", "💰 Value for Delta", "🧪 Judge tests", "⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check", "🩺 Strategy health",
-     "🧭 Regime Matcher", "🔍 Loss Explainer", "⚖️ Paper allocation"])
+MAIN_TABS = ["🟢 Live journey (8 steps)", "💰 Value for Delta", "🧪 Judge tests"]
+EXTRA_TABS = ["⭐ Start here", "🎓 Learn & practise", "📈 Market", "💼 Demo account", "🎯 Signals & Fill Check",
+              "🩺 Strategy health", "🧭 Regime Matcher", "🔍 Loss Explainer", "⚖️ Paper allocation"]
+_tabs = st.tabs(MAIN_TABS + (EXTRA_TABS if EXTRAS else []))
+tab_f, tab_v, tab_j = _tabs[:3]
+
+with tab_f:
+    import flow_ui
+    flow_ui.render(demo=False)
+
+with tab_v:
+    import value_ui
+    value_ui.render()
+
+with tab_j:
+    import judge_tests
+    judge_tests.render()
+
+if not EXTRAS:
+    st.stop()          # the older tools only load when "Show extra tools" is on: faster app, fewer tabs
+tab_o, tab_l, tab_m, tab_a, tab_s, tab_h, tab_r, tab_x, tab_p = _tabs[3:]
 
 # ---------------------------------------------------------------- market
 with tab_m:
@@ -967,15 +987,3 @@ with tab_l:
         with st.expander(term):
             st.markdown(f"{meaning}\n\n**Why it matters:** {why}")
 
-
-with tab_f:
-    import flow_ui
-    flow_ui.render(demo=False)
-
-with tab_j:
-    import judge_tests
-    judge_tests.render()
-
-with tab_v:
-    import value_ui
-    value_ui.render()

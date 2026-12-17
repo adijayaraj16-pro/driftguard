@@ -21,3 +21,29 @@ tutorial/build.log
 
 bin/
 logs/
+data/journal.jsonl
+
+# kept on the laptop, not in the repo (team notes, recordings, old experiments)
+demo_screens/
+demo_video/
+live/
+out/
+out_delta/
+out_console.txt
+out_delta_console.txt
+out_engine/
+engine/
+tools/
+pitch/
+tutorial/
+train_regime.py
+train_delta_regime.py
+README_training.md
+aggregate_delta_trades.py
+DECISIONS.md
+PROGRESS.md
+REPO_AUDIT.md
+docs/
+data/delta_trades_monthly_cache/
+passports/
+/futures-trades-monthly-*.zip

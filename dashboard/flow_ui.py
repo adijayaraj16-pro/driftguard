@@ -9,6 +9,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import os
+
+from dg import journal
 from dg import advice, orders, attribution, config as C, data, drift, feedback, llm, paper, passport, simdata, spec, stress
 from dg.labels import BANNER, GLOSSARY, STRESS_NOTE, badge_html
 
@@ -259,6 +262,10 @@ def step_passport(s, prod, cdf, cbadge, fund, hist, now, demo=False):
             path = passport.save(pp)
             had = SS.get("flow_pp") is not None
             SS["flow_pp"], SS["flow_baseline"] = pp, pp["baseline"]
+            bl = pp["baseline"]
+            _log("SETUP", f"Built strategy: {s.direction}, leverage {s.leverage:g}x, timeframe {s.timeframe}",
+                 f"Passport on {cbadge} prices: win rate {bl.get('win_rate', 0):.0%}, {bl.get('trades_per_day') or 0:.2f} trades/day",
+                 "Baseline saved", "Drift is measured against this snapshot.", f"Passport {path.name}")
             SS["flow_saved_msg"] = f"Saved {path.name}"
     if SS.get("flow_saved_msg"):
         st.success(SS["flow_saved_msg"])
@@ -388,6 +395,9 @@ def _auto_paper(s, prod, cdf, cbadge, fund):
               stopped=f"Replayed the last {days} days of {cbadge} Delta prices automatically.")
     SS["flow_run_hash"] = SS["flow_autopaper_hash"] = s.hash()
     st.toast(f"Paper run on the last {days} days of real Delta prices: {len(r.trades)} trades")
+    _log("SETUP", "Opened drift watch", f"Paper run on the last {days} days of {cbadge} Delta prices: {len(r.trades)} trades",
+         "Enough history" if len(r.trades) >= C.MIN_TRADES else "Not enough trades", "Drift watch needs real trade history.",
+         "Paper trades ready (no real orders)", key=(s.hash(), len(r.trades)))
 
 
 def step_paper(s, prod, cdf, cbadge, fund, demo, now):
@@ -521,6 +531,10 @@ def step_drift(demo):
     SS["flow_drift"] = {"trades": trades, "badge": tb, "states": states, "state": states["state"].iloc[-1] if len(states) else "NOT ENOUGH DATA"}
 
     cur = SS["flow_drift"]["state"]
+    _log("DRIFT", f"Strategy ran {len(trades)} {tb} trades", f"Drift watch vs Passport: {cur}",
+         cur, "Compared win rate, losing streaks and P&L drift with the Passport baseline.",
+         {"HEALTHY": "Keep 100% size", "WATCH": "Advise 70% size", "ALERT": "Advise 40% size, block new risk"}.get(cur, "Wait for more trades"),
+         key=(cur, len(trades)))
     md(f"Trades {B(tb)}" + (" · generated to match the Passport, then drift (seeded, repeatable)" if tb == "SIMULATED" else ""))
     md(f"<div style='display:inline-block;padding:8px 18px;border-radius:10px;border:2px solid {COL[cur]};"
        f"color:{COL[cur]};font-weight:800;font-size:1.3rem'>{cur}</div>")
@@ -625,6 +639,41 @@ def _demo_account_positions():
         return None, f"could not read the Delta Demo account ({type(e).__name__})"
 
 
+JPATH = journal.path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _log(stage, did, detected, decision, why, action, key=None):
+    """Add one journey-log event; skips repeats of the same state (Streamlit reruns the page on every click)."""
+    last = SS.setdefault("jlog_last", {})
+    if key is not None and last.get(stage) == key:
+        return
+    last[stage] = key
+    try:
+        journal.add(JPATH, stage, did, detected, decision, why, action)
+    except OSError:
+        pass
+
+
+def journal_panel():
+    st.markdown("### 📒 Journey log")
+    st.caption("Every step of the trade, newest first: what the trader did, what DriftGuard detected, the decision, "
+               "why, and the action. Saved on this laptop (data/journal.jsonl).")
+    ev = journal.read(JPATH)
+    if not ev:
+        st.info("No events yet. Create a Passport, open the drift watch, change the position or try an order.")
+        return
+    df = pd.DataFrame(ev[::-1])[list(journal.FIELDS)]
+    df.columns = ["Time", "Stage", "Trader did", "DriftGuard detected", "Decision", "Why", "Action"]
+    st.dataframe(df, hide_index=True, width="stretch", height=320)
+    c1, c2 = st.columns([1, 1])
+    c1.download_button("⬇ Download log (CSV)", df.to_csv(index=False).encode("utf-8"), "driftguard_journey_log.csv",
+                       "text/csv", key="jlog_dl")
+    if c2.button("🗑 Clear log", key="jlog_clear"):
+        journal.clear(JPATH)
+        SS["jlog_last"] = {}
+        st.rerun()
+
+
 def _demo_creds():
     from dg.delta_client import load_credentials
     try:
@@ -663,6 +712,11 @@ def show_ticket(t, label):
         except Exception as e:  # noqa: BLE001
             res = {"ok": False, "error": f"network ({type(e).__name__})"}
         res["label"], res["at"] = label, pd.Timestamp.now(tz="UTC").strftime("%H:%M:%S UTC")
+        b = t["body"]
+        _log("ORDER", f"Clicked Send: {label}", f"{b.get('side')} {b.get('size')} {b.get('product_symbol')}"
+             + (" (reduce-only)" if b.get("reduce_only") else ""),
+             "SENT" if res.get("ok") else "REJECTED", t.get("why") or label,
+             f"Delta Demo order {res.get('id')} · state {res.get('state')}" if res.get("ok") else f"Delta Demo said: {res.get('error')}")
         SS.setdefault("sent_orders", []).append(res)
         SS[key + "_res"] = res
     c2.caption("Demo testnet only · sent only when you click · " + (why_off or "key loaded"))
@@ -706,6 +760,14 @@ def step_guard(s, prod, cdf, cbadge, state):
     pos = {"side": side, "contracts": n, "price": float(base["price"] or price), "leverage": lev}
     g = orders.guard(pos, prod, cdf, acct, lim, dstate, _chain(_off())[0], hz, conf)
     r = g["risk"]
+    act = ("No order needed" if g["action"] == "OK" else
+           f"Resize order ready: {g['tickets'][0]['body']['side']} {g['tickets'][0]['body']['size']} reduce-only"
+           if g["tickets"] else "Resize advised") + (f" · hedge ready: buy {g['hedge']['ticket']['body']['size']} "
+                                                     f"{g['hedge']['symbol']}" if g.get("hedge") else "")
+    _log("IN-TRADE", f"Holds {side} {n} contracts at {lev:g}x, account {acct:,.0f} USD, risk limit {lim:.1%}",
+         f"{conf:.0%} loss over {hz} h ≈ {r['loss']:,.0f} USD (limit {g['limit']:,.0f}); liquidation {r['liq_distance']:.1%} away; drift {dstate}",
+         g["action"] + ("" if g["action"] == "OK" else f": keep {g['keep']} of {n}"), " ".join(g["reasons"]) or "Within limit",
+         act, key=(side, n, lev, acct, lim, hz, conf, dstate, g["action"], g["keep"]))
     col = {"OK": "#22c55e", "RESIZE": "#f59e0b"}[g["action"]]
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Position size", f"{r['notional']:,.0f} USD")
@@ -733,12 +795,18 @@ def step_guard(s, prod, cdf, cbadge, state):
     olev = c3.number_input("New order leverage", 1.0, float(prod["max_leverage"]), float(lev), 1.0, key="gate_lev")
     gt = orders.gate({"side": oside, "contracts": on, "price": price, "leverage": olev}, pos, prod, cdf, acct, lim, dstate,
                      horizon_h=hz, conf=conf)
+    _log("PRE-TRADE", f"Tries to {oside} {on} contracts at {olev:g}x", f"Open risk vs limit {lim:.1%}; drift {dstate}",
+         f"{gt['decision']} ({gt['size']} contracts)", gt["reason"],
+         "Order ticket ready to send" if gt["ticket"] else "Order stopped before it reached Delta",
+         key=(oside, on, olev, n, side, lim, dstate, gt["decision"], gt["size"]))
     gc = {"ALLOW": "#22c55e", "RESIZE": "#f59e0b", "BLOCK": "#ef4444"}[gt["decision"]]
     md(f"<div style='border:2px solid {gc};border-radius:10px;padding:10px 14px;margin:8px 0'>"
        f"<b style='color:{gc};font-size:1.2rem'>{gt['decision']}</b> · {gt['size']} contracts<br>{gt['reason']}</div>")
     if gt["ticket"]:
         show_ticket(gt["ticket"], "Order as DriftGuard would let it go out")
     SS["guard_last"] = {"action": g["action"], "keep": g["keep"], "n": n, "gate": gt["decision"]}
+    st.divider()
+    journal_panel()
 
 
 def step_advice(s=None, prod=None, cdf=None, cbadge=None):

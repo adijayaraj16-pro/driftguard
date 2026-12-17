@@ -11,6 +11,7 @@ Retail algo traders run strategies with leverage. When the market changes ("drif
 One bad week liquidates the account or loses 50%+, and most of those traders leave the exchange.
 
 ## The journey (tab 🟢 Live journey, real Delta data only)
+Two ways in, like Delta's Algo Builder: **🛠 Build your strategy** (type Futures or Options, steps 1–8) or **📥 Import your strategy** (load a strategy file, steps 2–8). Any built strategy can be exported as a file.
 1. **Build**: the trader sets the strategy rules: direction, leverage, stop, size, max trades/day, max daily loss.
 2. **Feedback**: warnings such as "liquidation comes before your stop-loss".
 3. **Passport**: what "normal" looks like for this strategy, on recent real Delta prices.
@@ -50,7 +51,7 @@ If only 30% of blown-up traders quit, the gain is still +2.9%. Delta can plug in
   - risk: realised volatility × z-score × √horizon, against the liquidation distance;
   - explanations: built from the computed numbers.
 - **Shipping**: Python + Streamlit; one guarded send path (`dashboard/dg/order_send.py`). No database, no new
-  infrastructure. 110 automated tests (also runnable in the 🧪 Judge tests tab).
+  infrastructure. 116 automated tests.
 - **Limits**:
   - The risk model assumes normal price moves.
   - Option prices inside past crash weeks use Black-Scholes, because Delta doesn't publish expired option prices.

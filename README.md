@@ -3,7 +3,7 @@
 **A risk guard for algo traders on Delta Exchange.** It notices when a strategy stops behaving like its backtest, and
 resizes, hedges or blocks orders before one bad week wipes out the account.
 
-Live app: https://gauge-shall-alloy-push.trycloudflare.com · Delta Exchange × Techfest IIT Bombay 2026, Round 2
+Live app: https://makeup-retrieval-von-lion.trycloudflare.com · Delta Exchange × Techfest IIT Bombay 2026, Round 2
 
 ## The problem
 Retail algo traders run strategies with leverage. When the market changes ("drift"), the bot keeps trading as before.
